@@ -32,20 +32,28 @@ import java.util.List;
  *
  * Yetkilendirme kurallari:
  * - "/api/v1/groups/**", kullanici olusturma/guncelleme/silme (POST/PUT/DELETE "/api/v1/users/**")
- *   ve proje tipi/teknoloji'nin TUM metodlari (okuma dahil, "/api/v1/project-types/**",
- *   "/api/v1/technologies/**") sadece Keycloak'ta "admin" realm rolune sahip kullanicilar
- *   tarafindan cagrilabilir -- bunlar referans/lookup verisi, normal kullanicinin gormesine gerek yok.
- *   Istisna: teknoloji listeleme (GET "/api/v1/technologies", getAll) "desktop_user" rolune de acik
- *   -- teknoloji tek getirme/ekleme/guncelleme/silme yine sadece admin'e ozel. Data type icin de ayni
- *   istisna gecerli (GET "/api/v1/data-types" desktop_user'a acik, digerleri admin'e ozel).
- * - Proje, env ve page ("/api/v1/projects/**", "/api/v1/envs/**", "/api/v1/pages/**"): TUM metodlar
- *   (okuma dahil) sadece "admin" ya da "desktop_user" realm rolune sahip kullanicilar tarafindan
- *   cagrilabilir. Ayrica sahiplik servis katmaninda userId eslesmesiyle zorunlu kilinir (bkz.
- *   JpaProjectServiceImpl/JpaEnvServiceImpl/JpaPageServiceImpl), yani bu rollerden birine sahip bir
- *   kullanici bile sadece kendi kaydini duzenleyebilir/silebilir.
- * - Proxy ("/api/v1/proxy"): "admin" ya da "desktop_user" -- hedef API'ye giden istekleri iletir (bkz. ProxyController).
- * - Test calistirma anlik goruntuleri ("/api/v1/test-runs/**"): ayni roller, sahiplik servis katmaninda
- *   (TestRunController/JpaTestRunServiceImpl).
+ *   ve proje tipi/teknoloji/veri tipi'nin TUM metodlari (okuma dahil, "/api/v1/project-types/**",
+ *   "/api/v1/technologies/**", "/api/v1/data-types/**") "admin" ya da "user-management" realm
+ *   rolune sahip kullanicilar tarafindan cagrilabilir -- bunlar referans/lookup verisi + kullanici
+ *   yonetimi, "Yonetim" menu grubunu olusturur (bkz. {@link com.rs.gridservice.dto.Permission}).
+ *   Istisna: proje tipi/teknoloji/veri tipi listeleme (GET, getAll) ayrica "project-management" VEYA
+ *   "test-management" rolune de acik -- bu ikisi Proje/Ekran Tasarimi akislarinda dropdown doldurmak
+ *   icin bu listelere ihtiyac duyar, ama tek getirme/ekleme/guncelleme/silme yine "admin"/"user-management"'e
+ *   ozel kalir.
+ * - Proje, env, page ve page-field ("/api/v1/projects/**", "/api/v1/envs/**", "/api/v1/pages/**"):
+ *   TUM metodlar (okuma dahil) sadece "admin" ya da "project-management" realm rolune sahip
+ *   kullanicilar tarafindan cagrilabilir (bkz. {@link com.rs.gridservice.dto.Permission}). Ayrica
+ *   sahiplik servis katmaninda userId eslesmesiyle zorunlu kilinir (bkz.
+ *   JpaProjectServiceImpl/JpaEnvServiceImpl/JpaPageServiceImpl), yani bu role sahip bir kullanici
+ *   bile sadece kendi kaydini duzenleyebilir/silebilir.
+ * - Regresyon suite kurasyonu ("/api/v1/projects/{id}/regression-suite-items/**") ve test calistirma
+ *   anlik goruntuleri ("/api/v1/test-runs/**"): "admin" ya da "test-management" -- genel proje
+ *   kuralindan (bir ustteki madde) DAHA SPESIFIK oldugu icin regression-suite-items kurali
+ *   "/api/v1/projects/**" kuralindan ONCE tanimlanmistir (authorizeHttpRequests ilk-eslesen-kazanir).
+ *   Sahiplik yine servis katmaninda (JpaRegressionSuiteItemServiceImpl/JpaTestRunServiceImpl).
+ * - Proxy ("/api/v1/proxy"): "admin", "project-management" ya da "test-management" -- hem Proje
+ *   Yonetimi (Konsol'dan dogrudan istek) hem Test Yonetimi (satir calistirma) tarayici modunda bu
+ *   proxy'yi kullanir (bkz. ProxyController).
  * - Kullanici okuma (GET "/api/v1/users/**") gecerli bir JWT'ye sahip herkese acik.
  * - Yetkisiz erisimlerde 403 doner.
  *
@@ -69,39 +77,46 @@ public class SecurityConfig {
                             .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
                             .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                             .requestMatchers("/api/v1/auth/**").permitAll()
-                            .requestMatchers("/api/v1/groups/**").hasRole("admin")
-                            // Kullanici olusturma/guncelleme/silme sadece admin; okuma (GET) herkese acik.
-                            .requestMatchers(HttpMethod.POST, "/api/v1/users").hasRole("admin")
-                            .requestMatchers(HttpMethod.PUT, "/api/v1/users/**").hasRole("admin")
-                            .requestMatchers(HttpMethod.DELETE, "/api/v1/users/**").hasRole("admin")
-                            // Proje tipi/teknoloji: tamamen admin'e ozel (okuma dahil) -- referans/lookup
-                            // verisi, normal kullanicinin gormesine gerek yok.
-                            .requestMatchers(HttpMethod.GET, "/api/v1/project-types").hasAnyRole("admin", "desktop_user")
-                            .requestMatchers("/api/v1/project-types", "/api/v1/project-types/**").hasRole("admin")
-                            // Teknoloji listeleme (getAll) istisnasi: desktop_user de cagirabilir; digerleri (tek
-                            // getirme, ekleme, guncelleme, silme) admin'e ozel kalir. Daha spesifik oldugu icin
-                            // genel "/api/v1/technologies/**" kuralindan ONCE tanimlanmali.
-                            .requestMatchers(HttpMethod.GET, "/api/v1/technologies").hasAnyRole("admin", "desktop_user")
-                            .requestMatchers("/api/v1/technologies", "/api/v1/technologies/**").hasRole("admin")
-                            // Data type listeleme (getAll) istisnasi: desktop_user de cagirabilir -- kendi
-                            // Page'inin alan (PageField) tasarimini yaparken dataType secmek icin bu listeye
-                            // ihtiyaci var. Digerleri (ekleme/guncelleme/silme) admin'e ozel kalir.
-                            .requestMatchers(HttpMethod.GET, "/api/v1/data-types").hasAnyRole("admin", "desktop_user")
-                            .requestMatchers("/api/v1/data-types", "/api/v1/data-types/**").hasRole("admin")
-                            // Proje/env/page: admin veya desktop_user rolune sahip kullanicilar TUM CRUD
+                            .requestMatchers("/api/v1/groups/**").hasAnyRole("admin", "user-management")
+                            // Kullanici olusturma/guncelleme/silme admin/user-management; okuma (GET) herkese acik.
+                            .requestMatchers(HttpMethod.POST, "/api/v1/users").hasAnyRole("admin", "user-management")
+                            .requestMatchers(HttpMethod.PUT, "/api/v1/users/**").hasAnyRole("admin", "user-management")
+                            .requestMatchers(HttpMethod.DELETE, "/api/v1/users/**").hasAnyRole("admin", "user-management")
+                            // Proje tipi: admin/user-management'e ozel (okuma dahil) -- referans/lookup
+                            // verisi, normal kullanicinin gormesine gerek yok. GET listeleme istisnasi
+                            // (project-management/test-management'in dropdown ihtiyaci) DAHA SPESIFIK
+                            // oldugu icin genel "/api/v1/project-types/**" kuralindan ONCE tanimlanmali.
+                            .requestMatchers(HttpMethod.GET, "/api/v1/project-types").hasAnyRole("admin", "user-management", "project-management", "test-management")
+                            .requestMatchers("/api/v1/project-types", "/api/v1/project-types/**").hasAnyRole("admin", "user-management")
+                            // Teknoloji listeleme (getAll) istisnasi: digerleri (tek getirme, ekleme,
+                            // guncelleme, silme) admin/user-management'e ozel kalir. Daha spesifik oldugu
+                            // icin genel "/api/v1/technologies/**" kuralindan ONCE tanimlanmali.
+                            .requestMatchers(HttpMethod.GET, "/api/v1/technologies").hasAnyRole("admin", "user-management", "project-management", "test-management")
+                            .requestMatchers("/api/v1/technologies", "/api/v1/technologies/**").hasAnyRole("admin", "user-management")
+                            // Data type listeleme (getAll) istisnasi: Ekran Tasarimi'nda alan tipi secimi
+                            // icin gerekir. Digerleri (ekleme/guncelleme/silme) admin/user-management'e ozel kalir.
+                            .requestMatchers(HttpMethod.GET, "/api/v1/data-types").hasAnyRole("admin", "user-management", "project-management", "test-management")
+                            .requestMatchers("/api/v1/data-types", "/api/v1/data-types/**").hasAnyRole("admin", "user-management")
+                            // Regresyon suite kurasyonu: "/api/v1/projects/**" ile ESLESIR ama DAHA SPESIFIK
+                            // oldugu icin o genel kuraldan ONCE tanimlanmali (authorizeHttpRequests ilk-eslesen-
+                            // kazanir). project-management DEGIL, test-management gerektirir.
+                            .requestMatchers("/api/v1/projects/*/regression-suite-items", "/api/v1/projects/*/regression-suite-items/**")
+                            .hasAnyRole("admin", "test-management")
+                            // Proje/env/page: admin veya project-management rolune sahip kullanicilar TUM CRUD
                             // islemlerini yapabilir; sahiplik kontrolu (userId eslesmesi) ayrica servis
                             // katmaninda uygulanir (bkz. JpaProjectServiceImpl/JpaEnvServiceImpl/JpaPageServiceImpl).
                             .requestMatchers("/api/v1/projects", "/api/v1/projects/**", "/api/v1/envs", "/api/v1/envs/**",
                                     "/api/v1/pages", "/api/v1/pages/**")
-                            .hasAnyRole("admin", "desktop_user")
-                            // Tarayici modunda hedef API'ye istek ileten proxy: ayni roller; hedef kisitlari
-                            // (ozel ag/metadata engeli, boyut ve sure siniri) proxy.TargetPolicy'de.
-                            .requestMatchers("/api/v1/proxy", "/api/v1/proxy/**").hasAnyRole("admin", "desktop_user")
+                            .hasAnyRole("admin", "project-management")
+                            // Tarayici modunda hedef API'ye istek ileten proxy: hem Proje Yonetimi (Konsol) hem
+                            // Test Yonetimi (satir calistirma) kullanir; hedef kisitlari (ozel ag/metadata
+                            // engeli, boyut ve sure siniri) proxy.TargetPolicy'de.
+                            .requestMatchers("/api/v1/proxy", "/api/v1/proxy/**").hasAnyRole("admin", "project-management", "test-management")
                             // Test calistirma anlik goruntuleri (Dashboard "Test Durumu" paneli): flat bir
                             // ust-duzey kaynak ("/api/v1/projects/**" altinda DEGIL, bkz. TestRunController
                             // javadoc) -- bu yuzden projects/envs/pages'in PAYLASTIGI kuraldan farkli olarak
-                            // kendi satirini gerektiriyor. Ayni roller, ayni sahiplik deseni (servis katmaninda).
-                            .requestMatchers("/api/v1/test-runs", "/api/v1/test-runs/**").hasAnyRole("admin", "desktop_user")
+                            // kendi satirini gerektiriyor. test-management gerektirir, sahiplik servis katmaninda.
+                            .requestMatchers("/api/v1/test-runs", "/api/v1/test-runs/**").hasAnyRole("admin", "test-management")
                             .anyRequest().authenticated())
                     .oauth2ResourceServer(oauth2 -> oauth2
                             .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))

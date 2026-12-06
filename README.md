@@ -58,9 +58,12 @@ Client (screen-builder)  │        rs-grid-service       │
    `manage-users` (and `view-users`/`query-groups` or simply `realm-admin`) from the `realm-management`
    client. Copy the secret from the *Credentials* tab.
 2. **Realm roles** used for authorization. Create the roles that the code checks (see the
-   [role table](#authorization-rules) below): `admin`, `web`, `desktop`, and `desktop_user`.
-3. Users created through `POST /api/v1/users` get the realm role that matches their `userType`
-   (`admin`, `web` or `desktop`); the role must already exist in the realm or the call fails with 502.
+   [role table](#authorization-rules) below): `admin`, and `project-management`/`test-management` (the
+   permission roles). All three are independent of each other -- a user can hold zero, one, two or all three.
+3. Users created through `POST /api/v1/users` get the `admin` role if `admin: true` is sent (defaults to
+   false), and the `project-management`/`test-management` roles for whichever `permissions` are sent
+   (defaults to none). Each role must already exist in the realm or the call fails with 502. All three can
+   also be changed later via `PUT /api/v1/users/{id}`.
 
 ## Configuration
 
@@ -138,10 +141,10 @@ All endpoints are under `/api/v1`. Unless noted, send `Authorization: Bearer <ac
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/users` | Create a user. Body: `username`, `firstName`, `lastName`, `userType` (`admin` \| `web` \| `desktop`), optional `email`, `enabled`, `password`, `temporaryPassword` |
-| `GET` | `/users/{userId}` | Get one user |
+| `POST` | `/users` | Create a user. Body: `username`, `firstName`, `lastName`, optional `email`, `enabled`, `password`, `temporaryPassword`, `admin` (boolean, defaults to false), `permissions` (subset of `project-management` \| `test-management`, defaults to none) |
+| `GET` | `/users/{userId}` | Get one user (response includes `admin` and `permissions`) |
 | `GET` | `/users?first=&max=&search=` | List users |
-| `PUT` | `/users/{userId}` | Partial update (`email`, `firstName`, `lastName`, `enabled`, `password`, `temporaryPassword`); omitted fields are left unchanged |
+| `PUT` | `/users/{userId}` | Partial update (`email`, `firstName`, `lastName`, `enabled`, `password`, `temporaryPassword`, `permissions`); omitted fields are left unchanged. `permissions`, if present, REPLACES the full set (e.g. `[]` revokes both) |
 | `DELETE` | `/users/{userId}` | Delete a user |
 
 ### Groups (Keycloak)
@@ -230,17 +233,21 @@ role to `ROLE_<role>`). Rules are declared in `SecurityConfig`:
 | `POST` / `PUT` / `DELETE /users/**` | `admin` |
 | `/groups/**` | `admin` |
 | `/project-types/**` (write and single read) | `admin` |
-| `GET /project-types` (list) | `admin` or `desktop_user` |
+| `GET /project-types` (list) | `admin`, `project-management` or `test-management` |
 | `/technologies/**`, `/data-types/**` (everything except list) | `admin` |
-| `GET /technologies`, `GET /data-types` (list) | `admin` or `desktop_user` |
-| `/projects/**`, `/envs/**`, `/pages/**` (incl. fields) | `admin` or `desktop_user`; plus owner check by `userId` in the service layer |
+| `GET /technologies`, `GET /data-types` (list) | `admin`, `project-management` or `test-management` |
+| `/projects/**`, `/envs/**`, `/pages/**` (incl. fields) | `admin` or `project-management`; plus owner check by `userId` in the service layer |
+| `/projects/{id}/regression-suite-items/**` | `admin` or `test-management` (more specific than the `/projects/**` rule above, declared first) |
+| `/test-runs/**` | `admin` or `test-management` |
+| `/proxy/**` | `admin`, `project-management` or `test-management` |
 
 Forbidden requests return `403` with the standard JSON error body.
 
-> **Role naming note:** `userType: desktop` assigns the realm role `desktop`, while the rules above check
-> for `desktop_user`. Make sure desktop users actually carry the `desktop_user` role (for example by making
-> `desktop` a composite role that includes `desktop_user`), otherwise they will receive `403` on project,
-> env and page endpoints.
+`project-management` and `test-management` are independent permission roles (see
+[Permission](src/main/java/com/rs/gridservice/dto/Permission.java)), separate from `admin`. A user can hold
+any combination of `admin`/`project-management`/`test-management` (zero to three); `admin` always implies
+both permissions. They are granted/revoked via the `permissions` field on `POST`/`PUT /api/v1/users` (see
+above) and must already exist as realm roles in Keycloak, same as `admin` itself.
 
 ## Error format
 
@@ -278,7 +285,7 @@ src/main/java/com/rs/gridservice
 │                 # KeycloakRealmRoleConverter, KeycloakObjectMapperResolver, OpenApiConfig
 ├── controller    # Auth, User, Group, Project, Env, Page, PageField,
 │                 # ProjectType, Technology, DataType
-├── dto           # request/response models, UserType
+├── dto           # request/response models, Permission
 ├── entity        # JPA entities (Project, Env, Page, PageField, ProjectType, Technology, DataType)
 ├── repository    # Spring Data repositories
 ├── service       # service interfaces

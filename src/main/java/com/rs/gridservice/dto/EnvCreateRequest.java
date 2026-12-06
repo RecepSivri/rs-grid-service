@@ -19,4 +19,7 @@ public class EnvCreateRequest {
 
     @NotBlank(message = "userId bos olamaz")
     private String userId;
+
+    /** Opsiyonel: [{"key":"...","value":"...","secret":false}] bicimli JSON metni (bkz. JpaEnvServiceImpl). */
+    private String variables;
 }

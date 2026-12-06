@@ -2,7 +2,6 @@ package com.rs.gridservice.controller;
 
 import com.rs.gridservice.dto.UserCreateRequest;
 import com.rs.gridservice.dto.UserResponse;
-import com.rs.gridservice.dto.UserType;
 import com.rs.gridservice.dto.UserUpdateRequest;
 import com.rs.gridservice.service.UserService;
 import org.junit.jupiter.api.Test;
@@ -32,7 +31,6 @@ class UserControllerTest {
     void addUserReturnsCreatedWithLocation() {
         UserCreateRequest request = new UserCreateRequest();
         request.setUsername("ahmet.yilmaz");
-        request.setUserType(UserType.WEB);
         UserResponse created = UserResponse.builder().id("user-1").username("ahmet.yilmaz").build();
         when(userService.addUser(request)).thenReturn(created);
 

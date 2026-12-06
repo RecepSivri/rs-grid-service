@@ -1,6 +1,7 @@
 package com.rs.gridservice.exception;
 
 import jakarta.validation.ConstraintViolationException;
+import jakarta.ws.rs.WebApplicationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -47,6 +48,12 @@ public class GlobalExceptionHandler {
                 .body(new ApiError(HttpStatus.BAD_REQUEST.value(), "Bad Request", ex.getMessage()));
     }
 
+    @ExceptionHandler(InvalidCollectionException.class)
+    public ResponseEntity<ApiError> handleInvalidCollection(InvalidCollectionException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(new ApiError(HttpStatus.BAD_REQUEST.value(), "Bad Request", ex.getMessage()));
+    }
+
     /** Giden istek proxy'sinin (bkz. proxy.OutboundProxyService) reddi/hatasi: durum kodu istisnanin kendisinde. */
     @ExceptionHandler(ProxyException.class)
     public ResponseEntity<ApiError> handleProxy(ProxyException ex) {
@@ -61,6 +68,31 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                 .body(new ApiError(HttpStatus.BAD_GATEWAY.value(), "Bad Gateway",
                         "Keycloak ile iletisimde bir hata olustu: " + ex.getMessage()));
+    }
+
+    /**
+     * Keycloak Admin client'inin (RESTEasy) HTTP hata durumlarini firlattigi istisnalar
+     * (NotAuthorizedException, ForbiddenException, ...). Uygulamada jakarta.ws.rs SADECE
+     * Keycloak Admin API'ye giden cagrilarda kullaniliyor, bu yuzden buraya dusen her sey
+     * "upstream" Keycloak hatasidir. Servis katmaninda ozel olarak yakalananlar (orn.
+     * NotFoundException -> 404) buraya hic gelmez.
+     *
+     * Onceden bunlar genel Exception handler'ina dusup "Beklenmeyen bir hata olustu" (500)
+     * donuyordu -- gercek sebep (servis hesabinin Admin API'ye 401 almasi) log'da gomulu
+     * kaliyordu. Keycloak 26.8.2 tam olarak bu sekilde patladi: Admin API "kc-admin-api"
+     * scope'u istemeye basladi, rs-grid-service client'inda yoktu.
+     */
+    @ExceptionHandler(WebApplicationException.class)
+    public ResponseEntity<ApiError> handleKeycloakHttpError(WebApplicationException ex) {
+        int upstreamStatus = ex.getResponse() != null ? ex.getResponse().getStatus() : -1;
+        log.error("Keycloak Admin API HTTP {} dondu", upstreamStatus, ex);
+        String message = (upstreamStatus == 401 || upstreamStatus == 403)
+                ? "rs-grid-service'in Keycloak servis hesabi Admin API'ye erisemedi (HTTP " + upstreamStatus + "). "
+                        + "Keycloak'ta bu client'a 'kc-admin-api' client scope'u (Default) ve realm-management "
+                        + "rolleri (view-users, query-users, manage-users) atanmis olmali."
+                : "Keycloak Admin API beklenmeyen bir yanit dondu (HTTP " + upstreamStatus + ")";
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                .body(new ApiError(HttpStatus.BAD_GATEWAY.value(), "Bad Gateway", message));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

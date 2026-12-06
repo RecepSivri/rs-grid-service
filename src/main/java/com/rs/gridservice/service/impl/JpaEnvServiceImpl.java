@@ -3,7 +3,10 @@ package com.rs.gridservice.service.impl;
 import com.rs.gridservice.dto.EnvCreateRequest;
 import com.rs.gridservice.dto.EnvResponse;
 import com.rs.gridservice.dto.EnvUpdateRequest;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rs.gridservice.entity.EnvEntity;
+import com.rs.gridservice.exception.InvalidCollectionException;
 import com.rs.gridservice.exception.ResourceNotFoundException;
 import com.rs.gridservice.repository.EnvRepository;
 import com.rs.gridservice.service.EnvService;
@@ -13,8 +16,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Env CRUD islemlerini kendi veritabanimizdaki "env" tablosuna karsi
@@ -24,6 +30,12 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class JpaEnvServiceImpl implements EnvService {
+
+    /** Degisken adi: yalnizca "{{ad}}" yer tutucusunun taniyabilecegi karakterler (bkz. frontend shared/interpolate.ts). */
+    private static final Pattern VARIABLE_KEY = Pattern.compile("^[A-Za-z0-9_.\\-]{1,100}$");
+    static final int MAX_VARIABLES = 200;
+    static final int MAX_VARIABLE_VALUE_LENGTH = 10_000;
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final EnvRepository envRepository;
     private final EntityManager entityManager;
@@ -35,6 +47,7 @@ public class JpaEnvServiceImpl implements EnvService {
                 .name(request.getName())
                 .url(request.getUrl())
                 .userId(request.getUserId())
+                .variables(validateVariables(request.getVariables()))
                 .build();
 
         envRepository.save(entity);
@@ -82,6 +95,9 @@ public class JpaEnvServiceImpl implements EnvService {
         if (request.getUserId() != null) {
             entity.setUserId(request.getUserId());
         }
+        if (request.getVariables() != null) {
+            entity.setVariables(validateVariables(request.getVariables()));
+        }
 
         EnvEntity saved = envRepository.save(entity);
         log.info("Env guncellendi: id={}", envId);
@@ -102,12 +118,56 @@ public class JpaEnvServiceImpl implements EnvService {
                 .orElseThrow(() -> new ResourceNotFoundException("Env bulunamadi: id=" + envId));
     }
 
+    /**
+     * Ortam degiskenleri metnini dogrular ve normalize eder: bos/bosluk -> null (degisken yok); aksi halde
+     * [{"key","value"[,"secret"]}] bicimli bir JSON dizisi olmali, anahtarlar gecerli ve TEKIL, deger en cok
+     * MAX_VARIABLE_VALUE_LENGTH karakter, en cok MAX_VARIABLES oge. Gecersizse InvalidCollectionException (400).
+     */
+    static String validateVariables(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        JsonNode root;
+        try {
+            root = JSON.readTree(raw);
+        } catch (Exception e) {
+            throw new InvalidCollectionException("variables gecerli bir JSON degil");
+        }
+        if (root == null || !root.isArray()) {
+            throw new InvalidCollectionException("variables bir JSON dizisi olmali");
+        }
+        if (root.size() > MAX_VARIABLES) {
+            throw new InvalidCollectionException("En fazla " + MAX_VARIABLES + " degisken tanimlanabilir");
+        }
+        Set<String> seen = new HashSet<>();
+        for (JsonNode item : root) {
+            if (!item.isObject() || !item.path("key").isTextual() || !item.path("value").isTextual()) {
+                throw new InvalidCollectionException("Her degisken {\"key\":\"...\",\"value\":\"...\"} bicimli olmali");
+            }
+            String key = item.get("key").asText();
+            if (!VARIABLE_KEY.matcher(key).matches()) {
+                throw new InvalidCollectionException("Gecersiz degisken adi: '" + key + "' (harf, rakam, _ . - kullanilabilir)");
+            }
+            if (!seen.add(key)) {
+                throw new InvalidCollectionException("Degisken adi tekrar ediyor: '" + key + "'");
+            }
+            if (item.get("value").asText().length() > MAX_VARIABLE_VALUE_LENGTH) {
+                throw new InvalidCollectionException("'" + key + "' degiskeninin degeri cok uzun");
+            }
+            if (item.has("secret") && !item.get("secret").isBoolean()) {
+                throw new InvalidCollectionException("'" + key + "' degiskeninde secret true/false olmali");
+            }
+        }
+        return raw;
+    }
+
     private EnvResponse toResponse(EnvEntity entity) {
         return EnvResponse.builder()
                 .id(entity.getId())
                 .name(entity.getName())
                 .url(entity.getUrl())
                 .userId(entity.getUserId())
+                .variables(entity.getVariables())
                 .build();
     }
 }

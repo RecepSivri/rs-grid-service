@@ -16,4 +16,7 @@ public class EnvUpdateRequest {
     private String url;
 
     private String userId;
+
+    /** null = degismez; "[]" = tum degiskenleri temizler. */
+    private String variables;
 }

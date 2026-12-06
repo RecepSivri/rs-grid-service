@@ -20,4 +20,5 @@ public class EnvResponse {
     private String name;
     private String url;
     private String userId;
+    private String variables;
 }

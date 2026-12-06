@@ -19,7 +19,7 @@ import java.util.List;
 
 /**
  * rs-screen-builder'in tarayici modunda hedef REST API'ye istek atabilmesi icin (CORS'u asmak) proxy.
- * Yetki: "admin" veya "desktop_user" (bkz. SecurityConfig). Hedef kisitlari ve sinirlar icin bkz.
+ * Yetki: "admin", "project-management" veya "test-management" (bkz. SecurityConfig). Hedef kisitlari ve sinirlar icin bkz.
  * proxy.TargetPolicy / proxy.OutboundProxyService.
  */
 @RestController

@@ -14,9 +14,10 @@ import java.util.List;
  * Bir projenin Regresyon Testi listesini yonetir. Tekil satir CRUD'u yok --
  * GET tum listeyi (sirali) getirir, PUT tum listeyi (ekleme/cikarma/yeniden
  * siralama dahil) tek seferde bastan yazar (bkz.
- * JpaRegressionSuiteItemServiceImpl.replaceItems). Bu path zaten
- * "/api/v1/projects/**" ile eslestigi icin ayrica bir SecurityConfig kurali
- * gerekmiyor.
+ * JpaRegressionSuiteItemServiceImpl.replaceItems). Bu path "/api/v1/projects/**"
+ * ile de eslesir ama test-management gerektirir (project-management DEGIL), bu
+ * yuzden SecurityConfig'te o genel kuraldan DAHA SPESIFIK, ONCE tanimlanmis
+ * kendi kurali var (bkz. yorum orada).
  */
 @RestController
 @RequestMapping("/api/v1/projects/{projectId}/regression-suite-items")

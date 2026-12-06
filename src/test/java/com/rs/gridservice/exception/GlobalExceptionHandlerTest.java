@@ -1,6 +1,10 @@
 package com.rs.gridservice.exception;
 
 import jakarta.validation.ConstraintViolationException;
+import jakarta.ws.rs.ForbiddenException;
+import jakarta.ws.rs.InternalServerErrorException;
+import jakarta.ws.rs.NotAuthorizedException;
+import jakarta.ws.rs.core.Response;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
@@ -50,6 +54,14 @@ class GlobalExceptionHandlerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(response.getBody().message()).isEqualTo("gecersiz");
+    }
+
+    @Test
+    void handlesInvalidCollectionAsBadRequest() {
+        ResponseEntity<ApiError> response = handler.handleInvalidCollection(new InvalidCollectionException("Bir klasor kendi altina tasinamaz"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody().message()).isEqualTo("Bir klasor kendi altina tasinamaz");
     }
 
     @Test
@@ -163,6 +175,34 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getBody().status()).isEqualTo(403);
         assertThat(response.getBody().error()).isEqualTo("Forbidden");
         assertThat(response.getBody().message()).isEqualTo("engellendi");
+    }
+
+    @Test
+    void mapsKeycloakAdminApi401ToBadGatewayWithScopeHint() {
+        ResponseEntity<ApiError> response = handler.handleKeycloakHttpError(
+                new NotAuthorizedException("HTTP 401 Unauthorized", Response.status(401).build()));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+        assertThat(response.getBody().status()).isEqualTo(502);
+        assertThat(response.getBody().message()).contains("HTTP 401").contains("kc-admin-api");
+    }
+
+    @Test
+    void mapsKeycloakAdminApi403ToBadGatewayWithScopeHint() {
+        ResponseEntity<ApiError> response = handler.handleKeycloakHttpError(
+                new ForbiddenException(Response.status(403).build()));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+        assertThat(response.getBody().message()).contains("HTTP 403").contains("view-users");
+    }
+
+    @Test
+    void mapsOtherKeycloakAdminApiErrorsToBadGatewayWithoutScopeHint() {
+        ResponseEntity<ApiError> response = handler.handleKeycloakHttpError(
+                new InternalServerErrorException(Response.status(500).build()));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+        assertThat(response.getBody().message()).contains("HTTP 500").doesNotContain("kc-admin-api");
     }
 
     @Test

@@ -1,9 +1,9 @@
 package com.rs.gridservice.service.impl;
 
 import com.rs.gridservice.config.KeycloakProperties;
+import com.rs.gridservice.dto.Permission;
 import com.rs.gridservice.dto.UserCreateRequest;
 import com.rs.gridservice.dto.UserResponse;
-import com.rs.gridservice.dto.UserType;
 import com.rs.gridservice.dto.UserUpdateRequest;
 import com.rs.gridservice.exception.KeycloakOperationException;
 import com.rs.gridservice.exception.ResourceNotFoundException;
@@ -24,21 +24,23 @@ import org.keycloak.admin.client.resource.UserResource;
 import org.keycloak.admin.client.resource.UsersResource;
 import org.keycloak.representations.idm.RoleRepresentation;
 import org.keycloak.representations.idm.UserRepresentation;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -84,13 +86,16 @@ class KeycloakUserServiceImplTest {
         return Response.created(URI.create("/users/" + userId)).build();
     }
 
+    /** admin=false, permissions=Set.of() (ikisi de varsayilan "kapali") -- bu yuzden
+     * syncAdminRole/syncPermissionRoles ikisi de erken donup HICBIR Keycloak rol
+     * cagrisi yapmaz; testler sadece ihtiyac duyduklarinda roleScopeResource.listAll()
+     * / rolesResource.get(...) stub'lar. */
     private UserCreateRequest baseCreateRequest() {
         UserCreateRequest request = new UserCreateRequest();
         request.setUsername("ahmet.yilmaz");
         request.setEmail("ahmet@example.com");
         request.setFirstName("Ahmet");
         request.setLastName("Yilmaz");
-        request.setUserType(UserType.WEB);
         return request;
     }
 
@@ -104,22 +109,69 @@ class KeycloakUserServiceImplTest {
     }
 
     @Test
-    void addUserWithNullEnabledAndNoPasswordDefaultsToEnabledTrueAndAssignsRole() {
+    void addUserWithDefaultsNeverTouchesAnyRole() {
+        // admin varsayilan false, permissions varsayilan Set.of() -- ikisi de zaten
+        // "kapali" durumla eslestigi icin syncAdminRole/syncPermissionRoles hicbir
+        // Keycloak rolu aramaz/eklemez (bkz. KeycloakUserServiceImpl).
         UserCreateRequest request = baseCreateRequest();
-        request.setEnabled(null);
-        request.setPassword(null);
 
         when(usersResource.create(any(UserRepresentation.class))).thenReturn(createdResponse("user-1"));
-        RoleRepresentation role = new RoleRepresentation();
-        role.setName("web");
-        when(rolesResource.get("web")).thenReturn(roleResource);
-        when(roleResource.toRepresentation()).thenReturn(role);
         stubGetUserRepresentation("user-1", "ahmet.yilmaz");
 
         UserResponse response = service.addUser(request);
 
         assertThat(response.getId()).isEqualTo("user-1");
-        verify(roleScopeResource).add(List.of(role));
+        verify(roleScopeResource, never()).add(any());
+        verify(rolesResource, never()).get(anyString());
+    }
+
+    @Test
+    void addUserWithExplicitNullPermissionsTreatsItAsEmptySet() {
+        // UserCreateRequest.permissions varsayilani Set.of() ama JSON govdesi acikca
+        // "permissions": null gonderebilir (alan hic yoksa Jackson zaten setter'i hic
+        // CAGIRMAZ, Lombok varsayilani kalir -- bu test setter'in KENDISINI null ile
+        // cagirarak o DAHA SEYREK ama gecerli yolu dogrudan tetikliyor).
+        UserCreateRequest request = baseCreateRequest();
+        request.setPermissions(null);
+
+        when(usersResource.create(any(UserRepresentation.class))).thenReturn(createdResponse("user-9"));
+        stubGetUserRepresentation("user-9", "ahmet.yilmaz");
+
+        service.addUser(request);
+
+        verify(roleScopeResource, never()).add(any());
+    }
+
+    @Test
+    void addUserWithAdminTrueAssignsAdminRole() {
+        UserCreateRequest request = baseCreateRequest();
+        request.setAdmin(true);
+
+        when(usersResource.create(any(UserRepresentation.class))).thenReturn(createdResponse("user-2a"));
+        RoleRepresentation adminRole = new RoleRepresentation();
+        adminRole.setName("admin");
+        when(rolesResource.get("admin")).thenReturn(roleResource);
+        when(roleResource.toRepresentation()).thenReturn(adminRole);
+        when(roleScopeResource.listAll()).thenReturn(List.of());
+        stubGetUserRepresentation("user-2a", "ahmet.yilmaz");
+
+        service.addUser(request);
+
+        verify(roleScopeResource).add(List.of(adminRole));
+    }
+
+    @Test
+    void addUserWithNullEnabledAndNoPasswordDefaultsToEnabledTrue() {
+        UserCreateRequest request = baseCreateRequest();
+        request.setEnabled(null);
+        request.setPassword(null);
+
+        when(usersResource.create(any(UserRepresentation.class))).thenReturn(createdResponse("user-1b"));
+        stubGetUserRepresentation("user-1b", "ahmet.yilmaz");
+
+        UserResponse response = service.addUser(request);
+
+        assertThat(response.getId()).isEqualTo("user-1b");
     }
 
     @Test
@@ -127,13 +179,8 @@ class KeycloakUserServiceImplTest {
         UserCreateRequest request = baseCreateRequest();
         request.setEnabled(Boolean.FALSE);
         request.setPassword("");
-        request.setUserType(UserType.ADMIN);
 
         when(usersResource.create(any(UserRepresentation.class))).thenReturn(createdResponse("user-2"));
-        RoleRepresentation role = new RoleRepresentation();
-        role.setName("admin");
-        when(rolesResource.get("admin")).thenReturn(roleResource);
-        when(roleResource.toRepresentation()).thenReturn(role);
         stubGetUserRepresentation("user-2", "ahmet.yilmaz");
 
         service.addUser(request);
@@ -147,13 +194,8 @@ class KeycloakUserServiceImplTest {
         request.setEnabled(Boolean.TRUE);
         request.setPassword("Passw0rd!");
         request.setTemporaryPassword(Boolean.FALSE);
-        request.setUserType(UserType.DESKTOP);
 
         when(usersResource.create(any(UserRepresentation.class))).thenReturn(createdResponse("user-3"));
-        RoleRepresentation role = new RoleRepresentation();
-        role.setName("desktop");
-        when(rolesResource.get("desktop")).thenReturn(roleResource);
-        when(roleResource.toRepresentation()).thenReturn(role);
         stubGetUserRepresentation("user-3", "ahmet.yilmaz");
 
         service.addUser(request);
@@ -168,10 +210,6 @@ class KeycloakUserServiceImplTest {
         request.setTemporaryPassword(Boolean.TRUE);
 
         when(usersResource.create(any(UserRepresentation.class))).thenReturn(createdResponse("user-4b"));
-        RoleRepresentation role = new RoleRepresentation();
-        role.setName("web");
-        when(rolesResource.get("web")).thenReturn(roleResource);
-        when(roleResource.toRepresentation()).thenReturn(role);
         stubGetUserRepresentation("user-4b", "ahmet.yilmaz");
 
         service.addUser(request);
@@ -186,10 +224,6 @@ class KeycloakUserServiceImplTest {
         request.setTemporaryPassword(null);
 
         when(usersResource.create(any(UserRepresentation.class))).thenReturn(createdResponse("user-4"));
-        RoleRepresentation role = new RoleRepresentation();
-        role.setName("web");
-        when(rolesResource.get("web")).thenReturn(roleResource);
-        when(roleResource.toRepresentation()).thenReturn(role);
         stubGetUserRepresentation("user-4", "ahmet.yilmaz");
 
         service.addUser(request);
@@ -228,11 +262,12 @@ class KeycloakUserServiceImplTest {
     }
 
     @Test
-    void addUserWhenUserTypeRoleMissingRollsBackCreatedUser() {
+    void addUserWhenAdminRoleMissingRollsBackCreatedUser() {
         UserCreateRequest request = baseCreateRequest();
-        request.setUserType(UserType.ADMIN);
+        request.setAdmin(true);
 
         when(usersResource.create(any(UserRepresentation.class))).thenReturn(createdResponse("user-5"));
+        when(roleScopeResource.listAll()).thenReturn(List.of());
         when(rolesResource.get("admin")).thenReturn(roleResource);
         when(roleResource.toRepresentation()).thenThrow(new NotFoundException());
 
@@ -245,7 +280,71 @@ class KeycloakUserServiceImplTest {
     }
 
     @Test
-    void getUserReturnsMappedResponseWithResolvedUserType() {
+    void addUserWithOnePermissionAssignsThatPermissionRole() {
+        UserCreateRequest request = baseCreateRequest();
+        request.setPermissions(Set.of(Permission.TEST_MANAGEMENT));
+
+        when(usersResource.create(any(UserRepresentation.class))).thenReturn(createdResponse("user-6"));
+        RoleRepresentation testMgmtRole = new RoleRepresentation();
+        testMgmtRole.setName("test-management");
+        RoleResource testMgmtRoleResource = mock(RoleResource.class);
+        when(rolesResource.get("test-management")).thenReturn(testMgmtRoleResource);
+        when(testMgmtRoleResource.toRepresentation()).thenReturn(testMgmtRole);
+        when(roleScopeResource.listAll()).thenReturn(List.of());
+        stubGetUserRepresentation("user-6", "ahmet.yilmaz");
+
+        service.addUser(request);
+
+        verify(roleScopeResource).add(List.of(testMgmtRole));
+    }
+
+    @Test
+    void addUserWithBothPermissionsAddsThemInOneCallRegardlessOfSetIterationOrder() {
+        UserCreateRequest request = baseCreateRequest();
+        request.setPermissions(Set.of(Permission.PROJECT_MANAGEMENT, Permission.TEST_MANAGEMENT));
+
+        when(usersResource.create(any(UserRepresentation.class))).thenReturn(createdResponse("user-7"));
+        RoleRepresentation projectMgmtRole = new RoleRepresentation();
+        projectMgmtRole.setName("project-management");
+        RoleResource projectMgmtRoleResource = mock(RoleResource.class);
+        when(rolesResource.get("project-management")).thenReturn(projectMgmtRoleResource);
+        when(projectMgmtRoleResource.toRepresentation()).thenReturn(projectMgmtRole);
+        RoleRepresentation testMgmtRole = new RoleRepresentation();
+        testMgmtRole.setName("test-management");
+        RoleResource testMgmtRoleResource = mock(RoleResource.class);
+        when(rolesResource.get("test-management")).thenReturn(testMgmtRoleResource);
+        when(testMgmtRoleResource.toRepresentation()).thenReturn(testMgmtRole);
+        when(roleScopeResource.listAll()).thenReturn(List.of());
+        stubGetUserRepresentation("user-7", "ahmet.yilmaz");
+
+        service.addUser(request);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<RoleRepresentation>> captor = ArgumentCaptor.forClass(List.class);
+        verify(roleScopeResource, times(1)).add(captor.capture());
+        assertThat(captor.getValue()).containsExactlyInAnyOrder(projectMgmtRole, testMgmtRole);
+    }
+
+    @Test
+    void addUserWithPermissionsAndMissingRoleRollsBackCreatedUser() {
+        UserCreateRequest request = baseCreateRequest();
+        request.setPermissions(Set.of(Permission.PROJECT_MANAGEMENT));
+
+        when(usersResource.create(any(UserRepresentation.class))).thenReturn(createdResponse("user-8"));
+        when(roleScopeResource.listAll()).thenReturn(List.of());
+        RoleResource missingRoleResource = mock(RoleResource.class);
+        when(rolesResource.get("project-management")).thenReturn(missingRoleResource);
+        when(missingRoleResource.toRepresentation()).thenThrow(new NotFoundException());
+
+        assertThatThrownBy(() -> service.addUser(request))
+                .isInstanceOf(KeycloakOperationException.class)
+                .hasMessageContaining("project-management");
+
+        verify(userResource).remove();
+    }
+
+    @Test
+    void getUserResolvesAdminTrueWhenAdminRolePresent() {
         UserRepresentation representation = new UserRepresentation();
         representation.setId("user-1");
         representation.setUsername("ahmet.yilmaz");
@@ -253,18 +352,18 @@ class KeycloakUserServiceImplTest {
         representation.setEnabled(true);
         when(userResource.toRepresentation()).thenReturn(representation);
 
-        RoleRepresentation webRole = new RoleRepresentation();
-        webRole.setName("web");
-        when(roleScopeResource.listAll()).thenReturn(List.of(webRole));
+        RoleRepresentation adminRole = new RoleRepresentation();
+        adminRole.setName("admin");
+        when(roleScopeResource.listAll()).thenReturn(List.of(adminRole));
 
         UserResponse response = service.getUser("user-1");
 
         assertThat(response.getUsername()).isEqualTo("ahmet.yilmaz");
-        assertThat(response.getUserType()).isEqualTo(UserType.WEB);
+        assertThat(response.getAdmin()).isTrue();
     }
 
     @Test
-    void getUserWithNoMatchingRoleResolvesNullUserType() {
+    void getUserResolvesAdminFalseAndEmptyPermissionsWhenNoMatchingRole() {
         UserRepresentation representation = new UserRepresentation();
         representation.setId("user-1");
         when(userResource.toRepresentation()).thenReturn(representation);
@@ -275,7 +374,28 @@ class KeycloakUserServiceImplTest {
 
         UserResponse response = service.getUser("user-1");
 
-        assertThat(response.getUserType()).isNull();
+        assertThat(response.getAdmin()).isFalse();
+        assertThat(response.getPermissions()).isEmpty();
+    }
+
+    @Test
+    void getUserResolvesBothPermissionRolesAndAdminIndependently() {
+        UserRepresentation representation = new UserRepresentation();
+        representation.setId("user-1");
+        when(userResource.toRepresentation()).thenReturn(representation);
+
+        RoleRepresentation adminRole = new RoleRepresentation();
+        adminRole.setName("admin");
+        RoleRepresentation projectMgmtRole = new RoleRepresentation();
+        projectMgmtRole.setName("project-management");
+        RoleRepresentation testMgmtRole = new RoleRepresentation();
+        testMgmtRole.setName("test-management");
+        when(roleScopeResource.listAll()).thenReturn(List.of(adminRole, projectMgmtRole, testMgmtRole));
+
+        UserResponse response = service.getUser("user-1");
+
+        assertThat(response.getAdmin()).isTrue();
+        assertThat(response.getPermissions()).containsExactlyInAnyOrder(Permission.PROJECT_MANAGEMENT, Permission.TEST_MANAGEMENT);
     }
 
     @Test
@@ -401,7 +521,6 @@ class KeycloakUserServiceImplTest {
         existing.setId("user-1");
         existing.setEmail("degismeyen@example.com");
         when(userResource.toRepresentation()).thenReturn(existing);
-        when(roleScopeResource.listAll()).thenReturn(List.of());
 
         service.editUser("user-1", request);
 
@@ -418,11 +537,214 @@ class KeycloakUserServiceImplTest {
         UserRepresentation existing = new UserRepresentation();
         existing.setId("user-1");
         when(userResource.toRepresentation()).thenReturn(existing);
-        when(roleScopeResource.listAll()).thenReturn(List.of());
 
         service.editUser("user-1", request);
 
         verify(userResource, never()).resetPassword(any());
+    }
+
+    @Test
+    void editUserWithNullAdminAndNullPermissionsDoesNotTouchRoles() {
+        UserUpdateRequest request = new UserUpdateRequest();
+
+        UserRepresentation existing = new UserRepresentation();
+        existing.setId("user-1");
+        when(userResource.toRepresentation()).thenReturn(existing);
+        // syncAdminRole/syncPermissionRoles HIC cagrilmaz (ikisi de null) -- ama editUser
+        // sonunda getUser() ile taze bir UserResponse dondurur, o da KENDI resolveAdmin/
+        // resolvePermissions'i icin listAll() cagirir; bu yuzden never().listAll() YANLIS
+        // olur, sadece add/remove'un hic cagrilmadigini dogruluyoruz.
+        when(roleScopeResource.listAll()).thenReturn(List.of());
+
+        service.editUser("user-1", request);
+
+        verify(roleScopeResource, never()).add(any());
+        verify(roleScopeResource, never()).remove(any());
+    }
+
+    @Test
+    void editUserWithAdminTrueAssignsAdminRoleWhenNotAlreadyAdmin() {
+        UserUpdateRequest request = new UserUpdateRequest();
+        request.setAdmin(true);
+
+        UserRepresentation existing = new UserRepresentation();
+        existing.setId("user-1");
+        when(userResource.toRepresentation()).thenReturn(existing);
+        when(roleScopeResource.listAll()).thenReturn(List.of());
+        RoleRepresentation adminRole = new RoleRepresentation();
+        adminRole.setName("admin");
+        when(rolesResource.get("admin")).thenReturn(roleResource);
+        when(roleResource.toRepresentation()).thenReturn(adminRole);
+
+        service.editUser("user-1", request);
+
+        verify(roleScopeResource).add(List.of(adminRole));
+    }
+
+    @Test
+    void editUserWithAdminFalseRemovesAdminRoleWhenCurrentlyAdmin() {
+        UserUpdateRequest request = new UserUpdateRequest();
+        request.setAdmin(false);
+
+        UserRepresentation existing = new UserRepresentation();
+        existing.setId("user-1");
+        when(userResource.toRepresentation()).thenReturn(existing);
+        RoleRepresentation adminRole = new RoleRepresentation();
+        adminRole.setName("admin");
+        when(roleScopeResource.listAll()).thenReturn(List.of(adminRole));
+
+        service.editUser("user-1", request);
+
+        verify(roleScopeResource).remove(List.of(adminRole));
+        verify(roleScopeResource, never()).add(any());
+    }
+
+    @Test
+    void editUserWithAdminMatchingCurrentStateDoesNothing() {
+        UserUpdateRequest request = new UserUpdateRequest();
+        request.setAdmin(true);
+
+        UserRepresentation existing = new UserRepresentation();
+        existing.setId("user-1");
+        when(userResource.toRepresentation()).thenReturn(existing);
+        RoleRepresentation adminRole = new RoleRepresentation();
+        adminRole.setName("admin");
+        when(roleScopeResource.listAll()).thenReturn(List.of(adminRole));
+
+        service.editUser("user-1", request);
+
+        verify(roleScopeResource, never()).add(any());
+        verify(roleScopeResource, never()).remove(any());
+        verify(rolesResource, never()).get(anyString());
+    }
+
+    @Test
+    void editUserWithAdminTrueAndMissingRoleThrowsWithoutDeletingTheUser() {
+        UserUpdateRequest request = new UserUpdateRequest();
+        request.setAdmin(true);
+
+        UserRepresentation existing = new UserRepresentation();
+        existing.setId("user-1");
+        when(userResource.toRepresentation()).thenReturn(existing);
+        when(roleScopeResource.listAll()).thenReturn(List.of());
+        when(rolesResource.get("admin")).thenReturn(roleResource);
+        when(roleResource.toRepresentation()).thenThrow(new NotFoundException());
+
+        assertThatThrownBy(() -> service.editUser("user-1", request))
+                .isInstanceOf(KeycloakOperationException.class)
+                .hasMessageContaining("admin");
+
+        verify(userResource, never()).remove();
+    }
+
+    @Test
+    void editUserWithPermissionsAddsMissingAndRemovesUnwantedRoles() {
+        UserUpdateRequest request = new UserUpdateRequest();
+        request.setPermissions(Set.of(Permission.TEST_MANAGEMENT));
+
+        UserRepresentation existing = new UserRepresentation();
+        existing.setId("user-1");
+        when(userResource.toRepresentation()).thenReturn(existing);
+
+        RoleRepresentation projectMgmtRole = new RoleRepresentation();
+        projectMgmtRole.setName("project-management");
+        // Kullanici su an SADECE project-management'a sahip -- test-management'a GECECEK.
+        when(roleScopeResource.listAll()).thenReturn(List.of(projectMgmtRole));
+        RoleRepresentation testMgmtRole = new RoleRepresentation();
+        testMgmtRole.setName("test-management");
+        RoleResource testMgmtRoleResource = mock(RoleResource.class);
+        when(rolesResource.get("test-management")).thenReturn(testMgmtRoleResource);
+        when(testMgmtRoleResource.toRepresentation()).thenReturn(testMgmtRole);
+
+        service.editUser("user-1", request);
+
+        verify(roleScopeResource).add(List.of(testMgmtRole));
+        verify(roleScopeResource).remove(List.of(projectMgmtRole));
+    }
+
+    @Test
+    void editUserWithEmptyPermissionsSetRemovesAllCurrentlyHeldPermissionRoles() {
+        UserUpdateRequest request = new UserUpdateRequest();
+        request.setPermissions(Set.of());
+
+        UserRepresentation existing = new UserRepresentation();
+        existing.setId("user-1");
+        when(userResource.toRepresentation()).thenReturn(existing);
+
+        RoleRepresentation projectMgmtRole = new RoleRepresentation();
+        projectMgmtRole.setName("project-management");
+        RoleRepresentation testMgmtRole = new RoleRepresentation();
+        testMgmtRole.setName("test-management");
+        when(roleScopeResource.listAll()).thenReturn(List.of(projectMgmtRole, testMgmtRole));
+
+        service.editUser("user-1", request);
+
+        verify(roleScopeResource, never()).add(any());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<RoleRepresentation>> captor = ArgumentCaptor.forClass(List.class);
+        verify(roleScopeResource).remove(captor.capture());
+        assertThat(captor.getValue()).containsExactlyInAnyOrder(projectMgmtRole, testMgmtRole);
+    }
+
+    @Test
+    void editUserWithPermissionsAlreadyMatchingDesiredSetDoesNotAddOrRemoveAnything() {
+        UserUpdateRequest request = new UserUpdateRequest();
+        request.setPermissions(Set.of(Permission.PROJECT_MANAGEMENT));
+
+        UserRepresentation existing = new UserRepresentation();
+        existing.setId("user-1");
+        when(userResource.toRepresentation()).thenReturn(existing);
+
+        RoleRepresentation projectMgmtRole = new RoleRepresentation();
+        projectMgmtRole.setName("project-management");
+        when(roleScopeResource.listAll()).thenReturn(List.of(projectMgmtRole));
+
+        service.editUser("user-1", request);
+
+        verify(roleScopeResource, never()).add(any());
+        verify(roleScopeResource, never()).remove(any());
+    }
+
+    @Test
+    void editUserWithPermissionsNeverMistakesAnUnrelatedRealmRoleForAPermissionDuringRemovalSync() {
+        UserUpdateRequest request = new UserUpdateRequest();
+        request.setPermissions(Set.of());
+
+        UserRepresentation existing = new UserRepresentation();
+        existing.setId("user-1");
+        when(userResource.toRepresentation()).thenReturn(existing);
+
+        RoleRepresentation unrelatedRole = new RoleRepresentation();
+        unrelatedRole.setName("offline_access");
+        RoleRepresentation projectMgmtRole = new RoleRepresentation();
+        projectMgmtRole.setName("project-management");
+        // "offline_access" bir Permission DEGIL -- Permission.fromRoleNameOrNull(...) null doner,
+        // silinecekler listesine KARISMAMALI (bkz. syncPermissionRoles'daki filtre).
+        when(roleScopeResource.listAll()).thenReturn(List.of(unrelatedRole, projectMgmtRole));
+
+        service.editUser("user-1", request);
+
+        verify(roleScopeResource).remove(List.of(projectMgmtRole));
+    }
+
+    @Test
+    void editUserWithPermissionsAndMissingRoleThrowsWithoutDeletingTheUser() {
+        UserUpdateRequest request = new UserUpdateRequest();
+        request.setPermissions(Set.of(Permission.PROJECT_MANAGEMENT));
+
+        UserRepresentation existing = new UserRepresentation();
+        existing.setId("user-1");
+        when(userResource.toRepresentation()).thenReturn(existing);
+        when(roleScopeResource.listAll()).thenReturn(List.of());
+        RoleResource missingRoleResource = mock(RoleResource.class);
+        when(rolesResource.get("project-management")).thenReturn(missingRoleResource);
+        when(missingRoleResource.toRepresentation()).thenThrow(new NotFoundException());
+
+        assertThatThrownBy(() -> service.editUser("user-1", request))
+                .isInstanceOf(KeycloakOperationException.class)
+                .hasMessageContaining("project-management");
+
+        verify(userResource, never()).remove();
     }
 
     @Test

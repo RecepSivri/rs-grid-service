@@ -4,6 +4,7 @@ import com.rs.gridservice.dto.EnvCreateRequest;
 import com.rs.gridservice.dto.EnvResponse;
 import com.rs.gridservice.dto.EnvUpdateRequest;
 import com.rs.gridservice.entity.EnvEntity;
+import com.rs.gridservice.exception.InvalidCollectionException;
 import com.rs.gridservice.exception.ResourceNotFoundException;
 import com.rs.gridservice.repository.EnvRepository;
 import jakarta.persistence.EntityManager;
@@ -235,5 +236,80 @@ class JpaEnvServiceImplTest {
         assertThatThrownBy(() -> service.deleteEnv("env-1", "someone-else"))
                 .isInstanceOf(ResourceNotFoundException.class);
         verify(envRepository, never()).delete(any());
+    }
+
+    // ---- Ortam degiskenleri (variables) ----
+
+    @Test
+    void validateVariablesTreatsBlankAsNone() {
+        assertThat(JpaEnvServiceImpl.validateVariables(null)).isNull();
+        assertThat(JpaEnvServiceImpl.validateVariables("   ")).isNull();
+    }
+
+    @Test
+    void validateVariablesAcceptsWellFormedList() {
+        String raw = "[{\"key\":\"token\",\"value\":\"abc\",\"secret\":true},{\"key\":\"api.base-url\",\"value\":\"x\"}]";
+
+        assertThat(JpaEnvServiceImpl.validateVariables(raw)).isEqualTo(raw);
+        assertThat(JpaEnvServiceImpl.validateVariables("[]")).isEqualTo("[]");
+    }
+
+    @Test
+    void validateVariablesRejectsMalformedInput() {
+        assertThatThrownBy(() -> JpaEnvServiceImpl.validateVariables("not json")).isInstanceOf(InvalidCollectionException.class);
+        assertThatThrownBy(() -> JpaEnvServiceImpl.validateVariables("{\"key\":\"a\"}")).hasMessageContaining("dizisi");
+        assertThatThrownBy(() -> JpaEnvServiceImpl.validateVariables("[{\"key\":\"a\"}]")).isInstanceOf(InvalidCollectionException.class);
+        assertThatThrownBy(() -> JpaEnvServiceImpl.validateVariables("[{\"key\":\"a b\",\"value\":\"1\"}]")).hasMessageContaining("Gecersiz degisken adi");
+        assertThatThrownBy(() -> JpaEnvServiceImpl.validateVariables("[{\"key\":\"a\",\"value\":\"1\"},{\"key\":\"a\",\"value\":\"2\"}]")).hasMessageContaining("tekrar");
+        assertThatThrownBy(() -> JpaEnvServiceImpl.validateVariables("[{\"key\":\"a\",\"value\":\"1\",\"secret\":\"yes\"}]")).hasMessageContaining("secret");
+    }
+
+    @Test
+    void validateVariablesRejectsTooManyAndTooLongValues() {
+        StringBuilder many = new StringBuilder("[");
+        for (int i = 0; i <= JpaEnvServiceImpl.MAX_VARIABLES; i++) {
+            many.append(i == 0 ? "" : ",").append("{\"key\":\"k").append(i).append("\",\"value\":\"v\"}");
+        }
+        many.append("]");
+        assertThatThrownBy(() -> JpaEnvServiceImpl.validateVariables(many.toString())).hasMessageContaining("En fazla");
+
+        String longValue = "x".repeat(JpaEnvServiceImpl.MAX_VARIABLE_VALUE_LENGTH + 1);
+        assertThatThrownBy(() -> JpaEnvServiceImpl.validateVariables("[{\"key\":\"a\",\"value\":\"" + longValue + "\"}]")).hasMessageContaining("cok uzun");
+    }
+
+    @Test
+    void addEnvPersistsValidatedVariablesAndReturnsThem() {
+        EnvCreateRequest request = new EnvCreateRequest();
+        request.setName("Dev");
+        request.setUrl("http://localhost:8080");
+        request.setUserId("user-1");
+        request.setVariables("[{\"key\":\"token\",\"value\":\"abc\"}]");
+
+        EnvResponse response = service.addEnv(request);
+
+        assertThat(response.getVariables()).isEqualTo("[{\"key\":\"token\",\"value\":\"abc\"}]");
+        ArgumentCaptor<EnvEntity> saved = ArgumentCaptor.forClass(EnvEntity.class);
+        verify(envRepository).save(saved.capture());
+        assertThat(saved.getValue().getVariables()).isEqualTo("[{\"key\":\"token\",\"value\":\"abc\"}]");
+    }
+
+    @Test
+    void editEnvLeavesVariablesAloneWhenNotSentAndReplacesWhenSent() {
+        EnvEntity existing = EnvEntity.builder().id("env-1").name("Dev").url("http://x").userId("user-1")
+                .variables("[{\"key\":\"a\",\"value\":\"1\"}]").build();
+        when(envRepository.findById("env-1")).thenReturn(Optional.of(existing));
+        when(envRepository.save(any(EnvEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        EnvUpdateRequest renameOnly = new EnvUpdateRequest();
+        renameOnly.setName("Dev 2");
+        assertThat(service.editEnv("env-1", "user-1", renameOnly).getVariables()).isEqualTo("[{\"key\":\"a\",\"value\":\"1\"}]");
+
+        EnvUpdateRequest clear = new EnvUpdateRequest();
+        clear.setVariables("[]");
+        assertThat(service.editEnv("env-1", "user-1", clear).getVariables()).isEqualTo("[]");
+
+        EnvUpdateRequest invalid = new EnvUpdateRequest();
+        invalid.setVariables("[{\"key\":\"bad key\",\"value\":\"1\"}]");
+        assertThatThrownBy(() -> service.editEnv("env-1", "user-1", invalid)).isInstanceOf(InvalidCollectionException.class);
     }
 }

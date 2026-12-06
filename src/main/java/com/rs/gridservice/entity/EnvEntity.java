@@ -33,4 +33,12 @@ public class EnvEntity {
 
     @Column(name = "user_id", nullable = false)
     private String userId;
+
+    /**
+     * Ortam degiskenleri: [{"key":"token","value":"...","secret":false}, ...] bicimli JSON metni.
+     * Eski kayitlarda null olabilir (ddl-auto: update nullable sutun ekler) -- null "degisken yok" demektir.
+     * Icerik JpaEnvServiceImpl.validateVariables ile dogrulanir.
+     */
+    @Column(name = "variables", columnDefinition = "text")
+    private String variables;
 }

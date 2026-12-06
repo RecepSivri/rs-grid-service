@@ -7,7 +7,9 @@ import com.rs.gridservice.service.EnvService;
 import com.rs.gridservice.service.GroupService;
 import com.rs.gridservice.service.ProjectService;
 import com.rs.gridservice.service.ProjectTypeService;
+import com.rs.gridservice.service.RegressionSuiteItemService;
 import com.rs.gridservice.service.TechnologyService;
+import com.rs.gridservice.service.TestRunService;
 import com.rs.gridservice.service.UserService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,8 +38,9 @@ import static org.mockito.Mockito.when;
 
 /**
  * SecurityConfig'in "rs-grid.security.enabled=true" (varsayilan) haldeki gercek davranisini
- * gercek bir HTTP sunucusuna karsi (RANDOM_PORT) dogrular: 401/403/200 durumlari ve
- * AccessDeniedHandler'in ürettigi JSON govde.
+ * gercek bir HTTP sunucusuna karsi (RANDOM_PORT) dogrular: 401/403/200 durumlari, AccessDeniedHandler'in
+ * ürettigi JSON govde, ve "project-management" ile "test-management" izinlerinin BIRBIRINDEN BAGIMSIZ
+ * calistigi (biri olmadan digerinin yeterli OLMADIGI) durumlar.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class SecurityConfigEnabledIntegrationTest {
@@ -73,6 +76,10 @@ class SecurityConfigEnabledIntegrationTest {
     private EnvService envService;
     @MockBean
     private com.rs.gridservice.service.PageService pageService;
+    @MockBean
+    private RegressionSuiteItemService regressionSuiteItemService;
+    @MockBean
+    private TestRunService testRunService;
 
     private String url(String path) {
         return "http://localhost:" + port + path;
@@ -164,12 +171,27 @@ class SecurityConfigEnabledIntegrationTest {
     }
 
     @Test
-    void projectsReadWithUserDesktopRoleIsAuthorized() {
-        when(projectService.getAllProjects("user-1", 0, 50, null)).thenReturn(List.of());
-        when(jwtDecoder.decode("user-desktop-token")).thenReturn(jwtWithRealmRoles("user-desktop-token", List.of("desktop_user")));
+    void projectsReadWithTestManagementRoleOnlyReturnsForbidden() {
+        // project-management ve test-management birbirinden BAGIMSIZ: sadece test-management'a
+        // sahip olmak proje CRUD'una erisim SAGLAMAZ (bkz. SecurityConfig.java).
+        when(jwtDecoder.decode("test-mgmt-token")).thenReturn(jwtWithRealmRoles("test-mgmt-token", List.of("test-management")));
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth("user-desktop-token");
+        headers.setBearerAuth("test-mgmt-token");
+
+        ResponseEntity<String> response = restTemplate.exchange(url("/api/v1/projects?userId=user-1"), HttpMethod.GET,
+                new HttpEntity<>(headers), String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void projectsReadWithProjectManagementRoleIsAuthorized() {
+        when(projectService.getAllProjects("user-1", 0, 50, null)).thenReturn(List.of());
+        when(jwtDecoder.decode("project-mgmt-token")).thenReturn(jwtWithRealmRoles("project-mgmt-token", List.of("project-management")));
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth("project-mgmt-token");
 
         ResponseEntity<String> response = restTemplate.exchange(url("/api/v1/projects?userId=user-1"), HttpMethod.GET,
                 new HttpEntity<>(headers), String.class);
@@ -194,14 +216,14 @@ class SecurityConfigEnabledIntegrationTest {
     }
 
     @Test
-    void projectsWriteWithUserDesktopRoleIsAuthorized() {
+    void projectsWriteWithProjectManagementRoleIsAuthorized() {
         ProjectResponse created = ProjectResponse.builder().id("project-1").name("Grid Dashboard")
                 .userId("user-1").technology("React").type("web").build();
         when(projectService.addProject(any())).thenReturn(created);
-        when(jwtDecoder.decode("user-desktop-token")).thenReturn(jwtWithRealmRoles("user-desktop-token", List.of("desktop_user")));
+        when(jwtDecoder.decode("project-mgmt-token")).thenReturn(jwtWithRealmRoles("project-mgmt-token", List.of("project-management")));
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth("user-desktop-token");
+        headers.setBearerAuth("project-mgmt-token");
         headers.setContentType(MediaType.APPLICATION_JSON);
         String body = "{\"name\":\"Grid Dashboard\",\"userId\":\"user-1\",\"technology\":\"React\",\"type\":\"web\"}";
 
@@ -259,12 +281,12 @@ class SecurityConfigEnabledIntegrationTest {
     }
 
     @Test
-    void technologiesGetAllWithDesktopUserRoleIsAuthorized() {
+    void technologiesGetAllWithProjectManagementRoleIsAuthorized() {
         when(technologyService.getAllTechnologies(0, 50, null)).thenReturn(List.of());
-        when(jwtDecoder.decode("desktop-user-token")).thenReturn(jwtWithRealmRoles("desktop-user-token", List.of("desktop_user")));
+        when(jwtDecoder.decode("project-mgmt-token")).thenReturn(jwtWithRealmRoles("project-mgmt-token", List.of("project-management")));
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth("desktop-user-token");
+        headers.setBearerAuth("project-mgmt-token");
 
         ResponseEntity<String> response = restTemplate.exchange(url("/api/v1/technologies"), HttpMethod.GET,
                 new HttpEntity<>(headers), String.class);
@@ -273,11 +295,26 @@ class SecurityConfigEnabledIntegrationTest {
     }
 
     @Test
-    void technologiesGetSingleWithDesktopUserRoleReturnsForbidden() {
-        when(jwtDecoder.decode("desktop-user-token")).thenReturn(jwtWithRealmRoles("desktop-user-token", List.of("desktop_user")));
+    void technologiesGetAllWithTestManagementRoleIsAuthorized() {
+        // GET listesi HER IKI yeni role de acik (Ekran Tasarimi VE Test Yonetimi lookup icin kullanabilir).
+        when(technologyService.getAllTechnologies(0, 50, null)).thenReturn(List.of());
+        when(jwtDecoder.decode("test-mgmt-token")).thenReturn(jwtWithRealmRoles("test-mgmt-token", List.of("test-management")));
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth("desktop-user-token");
+        headers.setBearerAuth("test-mgmt-token");
+
+        ResponseEntity<String> response = restTemplate.exchange(url("/api/v1/technologies"), HttpMethod.GET,
+                new HttpEntity<>(headers), String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    void technologiesGetSingleWithProjectManagementRoleReturnsForbidden() {
+        when(jwtDecoder.decode("project-mgmt-token")).thenReturn(jwtWithRealmRoles("project-mgmt-token", List.of("project-management")));
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth("project-mgmt-token");
 
         ResponseEntity<String> response = restTemplate.exchange(url("/api/v1/technologies/tech-1"), HttpMethod.GET,
                 new HttpEntity<>(headers), String.class);
@@ -287,11 +324,11 @@ class SecurityConfigEnabledIntegrationTest {
     }
 
     @Test
-    void technologiesWriteWithDesktopUserRoleReturnsForbidden() {
-        when(jwtDecoder.decode("desktop-user-token")).thenReturn(jwtWithRealmRoles("desktop-user-token", List.of("desktop_user")));
+    void technologiesWriteWithProjectManagementRoleReturnsForbidden() {
+        when(jwtDecoder.decode("project-mgmt-token")).thenReturn(jwtWithRealmRoles("project-mgmt-token", List.of("project-management")));
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth("desktop-user-token");
+        headers.setBearerAuth("project-mgmt-token");
         headers.setContentType(MediaType.APPLICATION_JSON);
 
         ResponseEntity<String> response = restTemplate.exchange(url("/api/v1/technologies"), HttpMethod.POST,
@@ -345,12 +382,12 @@ class SecurityConfigEnabledIntegrationTest {
     }
 
     @Test
-    void envsReadWithUserDesktopRoleIsAuthorized() {
+    void envsReadWithProjectManagementRoleIsAuthorized() {
         when(envService.getAllEnvs("user-1", 0, 50, null)).thenReturn(List.of());
-        when(jwtDecoder.decode("user-desktop-token")).thenReturn(jwtWithRealmRoles("user-desktop-token", List.of("desktop_user")));
+        when(jwtDecoder.decode("project-mgmt-token")).thenReturn(jwtWithRealmRoles("project-mgmt-token", List.of("project-management")));
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth("user-desktop-token");
+        headers.setBearerAuth("project-mgmt-token");
 
         ResponseEntity<String> response = restTemplate.exchange(url("/api/v1/envs?userId=user-1"), HttpMethod.GET,
                 new HttpEntity<>(headers), String.class);
@@ -360,10 +397,10 @@ class SecurityConfigEnabledIntegrationTest {
 
     @Test
     void envsReadWithoutUserIdReturnsBadRequest() {
-        when(jwtDecoder.decode("user-desktop-token")).thenReturn(jwtWithRealmRoles("user-desktop-token", List.of("desktop_user")));
+        when(jwtDecoder.decode("project-mgmt-token")).thenReturn(jwtWithRealmRoles("project-mgmt-token", List.of("project-management")));
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth("user-desktop-token");
+        headers.setBearerAuth("project-mgmt-token");
 
         ResponseEntity<String> response = restTemplate.exchange(url("/api/v1/envs"), HttpMethod.GET,
                 new HttpEntity<>(headers), String.class);
@@ -389,14 +426,14 @@ class SecurityConfigEnabledIntegrationTest {
     }
 
     @Test
-    void envsWriteWithUserDesktopRoleIsAuthorized() {
+    void envsWriteWithProjectManagementRoleIsAuthorized() {
         com.rs.gridservice.dto.EnvResponse created = com.rs.gridservice.dto.EnvResponse.builder()
                 .id("env-1").name("Local Dev").url("http://localhost:5500").userId("user-1").build();
         when(envService.addEnv(any())).thenReturn(created);
-        when(jwtDecoder.decode("user-desktop-token")).thenReturn(jwtWithRealmRoles("user-desktop-token", List.of("desktop_user")));
+        when(jwtDecoder.decode("project-mgmt-token")).thenReturn(jwtWithRealmRoles("project-mgmt-token", List.of("project-management")));
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth("user-desktop-token");
+        headers.setBearerAuth("project-mgmt-token");
         headers.setContentType(MediaType.APPLICATION_JSON);
         String body = "{\"name\":\"Local Dev\",\"url\":\"http://localhost:5500\",\"userId\":\"user-1\"}";
 
@@ -439,17 +476,31 @@ class SecurityConfigEnabledIntegrationTest {
     }
 
     @Test
-    void pagesReadWithUserDesktopRoleIsAuthorized() {
+    void pagesReadWithProjectManagementRoleIsAuthorized() {
         when(pageService.getAllPages("project-1", "user-1", 0, 50, null)).thenReturn(List.of());
-        when(jwtDecoder.decode("user-desktop-token")).thenReturn(jwtWithRealmRoles("user-desktop-token", List.of("desktop_user")));
+        when(jwtDecoder.decode("project-mgmt-token")).thenReturn(jwtWithRealmRoles("project-mgmt-token", List.of("project-management")));
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth("user-desktop-token");
+        headers.setBearerAuth("project-mgmt-token");
 
         ResponseEntity<String> response = restTemplate.exchange(url("/api/v1/pages?projectId=project-1&userId=user-1"), HttpMethod.GET,
                 new HttpEntity<>(headers), String.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    void pagesReadWithTestManagementRoleOnlyReturnsForbidden() {
+        // Sayfalar project-management gerektirir -- test-management bunu KARSILAMAZ.
+        when(jwtDecoder.decode("test-mgmt-token")).thenReturn(jwtWithRealmRoles("test-mgmt-token", List.of("test-management")));
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth("test-mgmt-token");
+
+        ResponseEntity<String> response = restTemplate.exchange(url("/api/v1/pages?projectId=project-1&userId=user-1"), HttpMethod.GET,
+                new HttpEntity<>(headers), String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
 
     @Test
@@ -469,14 +520,14 @@ class SecurityConfigEnabledIntegrationTest {
     }
 
     @Test
-    void pagesWriteWithUserDesktopRoleIsAuthorized() {
+    void pagesWriteWithProjectManagementRoleIsAuthorized() {
         com.rs.gridservice.dto.PageResponse created = com.rs.gridservice.dto.PageResponse.builder()
                 .id("page-1").projectId("project-1").userId("user-1").name("Kullanicilar").build();
         when(pageService.addPage(any())).thenReturn(created);
-        when(jwtDecoder.decode("user-desktop-token")).thenReturn(jwtWithRealmRoles("user-desktop-token", List.of("desktop_user")));
+        when(jwtDecoder.decode("project-mgmt-token")).thenReturn(jwtWithRealmRoles("project-mgmt-token", List.of("project-management")));
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth("user-desktop-token");
+        headers.setBearerAuth("project-mgmt-token");
         headers.setContentType(MediaType.APPLICATION_JSON);
         String body = "{\"projectId\":\"project-1\",\"userId\":\"user-1\",\"name\":\"Kullanicilar\"}";
 
@@ -502,6 +553,64 @@ class SecurityConfigEnabledIntegrationTest {
                 new HttpEntity<>(body, headers), String.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    }
+
+    @Test
+    void regressionSuiteItemsReadWithProjectManagementRoleOnlyReturnsForbidden() {
+        // Regresyon suite kurasyonu test-management gerektirir -- project-management bunu KARSILAMAZ,
+        // genel "/api/v1/projects/**" kuralindan DAHA SPESIFIK oldugu icin (bkz. SecurityConfig.java).
+        when(jwtDecoder.decode("project-mgmt-token")).thenReturn(jwtWithRealmRoles("project-mgmt-token", List.of("project-management")));
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth("project-mgmt-token");
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                url("/api/v1/projects/project-1/regression-suite-items?userId=user-1"), HttpMethod.GET,
+                new HttpEntity<>(headers), String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void regressionSuiteItemsReadWithTestManagementRoleIsAuthorized() {
+        when(regressionSuiteItemService.getItems("project-1", "user-1")).thenReturn(List.of());
+        when(jwtDecoder.decode("test-mgmt-token")).thenReturn(jwtWithRealmRoles("test-mgmt-token", List.of("test-management")));
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth("test-mgmt-token");
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                url("/api/v1/projects/project-1/regression-suite-items?userId=user-1"), HttpMethod.GET,
+                new HttpEntity<>(headers), String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    void testRunsReadWithProjectManagementRoleOnlyReturnsForbidden() {
+        when(jwtDecoder.decode("project-mgmt-token")).thenReturn(jwtWithRealmRoles("project-mgmt-token", List.of("project-management")));
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth("project-mgmt-token");
+
+        ResponseEntity<String> response = restTemplate.exchange(url("/api/v1/test-runs?userId=user-1"), HttpMethod.GET,
+                new HttpEntity<>(headers), String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void testRunsReadWithTestManagementRoleIsAuthorized() {
+        when(testRunService.getRunsForUser("user-1")).thenReturn(List.of());
+        when(jwtDecoder.decode("test-mgmt-token")).thenReturn(jwtWithRealmRoles("test-mgmt-token", List.of("test-management")));
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth("test-mgmt-token");
+
+        ResponseEntity<String> response = restTemplate.exchange(url("/api/v1/test-runs?userId=user-1"), HttpMethod.GET,
+                new HttpEntity<>(headers), String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
     private ResponseEntity<String> postProxy(String bearerToken, String json) {
@@ -531,10 +640,10 @@ class SecurityConfigEnabledIntegrationTest {
     }
 
     @Test
-    void proxyWithDesktopUserRoleReachesTheControllerAndRejectsCloudMetadataTargets() {
-        when(jwtDecoder.decode("user-desktop-token")).thenReturn(jwtWithRealmRoles("user-desktop-token", List.of("desktop_user")));
+    void proxyWithProjectManagementRoleReachesTheControllerAndRejectsCloudMetadataTargets() {
+        when(jwtDecoder.decode("project-mgmt-token")).thenReturn(jwtWithRealmRoles("project-mgmt-token", List.of("project-management")));
 
-        ResponseEntity<String> response = postProxy("user-desktop-token",
+        ResponseEntity<String> response = postProxy("project-mgmt-token",
                 "{\"method\":\"GET\",\"url\":\"http://169.254.169.254/latest/meta-data/\"}");
 
         // 403'u rol kontrolu degil, proxy'nin hedef politikasi uretiyor (govdede "yetkiniz yok" degil "metadata" gecer).
@@ -543,10 +652,22 @@ class SecurityConfigEnabledIntegrationTest {
     }
 
     @Test
-    void proxyRejectsInvalidRequestBodyWithBadRequest() {
-        when(jwtDecoder.decode("user-desktop-token")).thenReturn(jwtWithRealmRoles("user-desktop-token", List.of("desktop_user")));
+    void proxyWithTestManagementRoleAlsoReachesTheController() {
+        // Proxy hem project-management hem test-management'a acik (Test Yonetimi satir calistirma da kullanir).
+        when(jwtDecoder.decode("test-mgmt-token")).thenReturn(jwtWithRealmRoles("test-mgmt-token", List.of("test-management")));
 
-        ResponseEntity<String> response = postProxy("user-desktop-token", "{\"method\":\"\",\"url\":\"http://example.com/\"}");
+        ResponseEntity<String> response = postProxy("test-mgmt-token",
+                "{\"method\":\"GET\",\"url\":\"http://169.254.169.254/latest/meta-data/\"}");
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody()).contains("metadata").doesNotContain("yetkiniz yok");
+    }
+
+    @Test
+    void proxyRejectsInvalidRequestBodyWithBadRequest() {
+        when(jwtDecoder.decode("project-mgmt-token")).thenReturn(jwtWithRealmRoles("project-mgmt-token", List.of("project-management")));
+
+        ResponseEntity<String> response = postProxy("project-mgmt-token", "{\"method\":\"\",\"url\":\"http://example.com/\"}");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }

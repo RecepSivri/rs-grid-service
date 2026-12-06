@@ -40,9 +40,11 @@ const API_BASE_URL = "http://localhost:8081";
 - Access token süresi dolmadan ~30 saniye önce otomatik yenileme
 - Token'dan (JWT decode ile) yetkiler (realm rolleri) ve grup bilgisi gösterimi
 - `admin` rolüne sahip kullanıcılar için sol menüde **Kullanıcı İşlemleri**:
-  - `/api/v1/groups`'tan beslenen "Kullanıcı Tipi" dropdown'ı ile yeni kullanıcı oluşturma
   - `/api/v1/users` ile kullanıcı listeleme (arama dahil)
   - Kullanıcı düzenleme (ad, soyad, email, aktif/pasif, şifre sıfırlama) ve silme
-  - Not: kullanıcı tipi (userType) şu an sadece oluşturma sırasında atanabiliyor;
-    `PUT /api/v1/users/{id}` backend'de bu alanı desteklemediği için düzenleme
-    ekranında salt-okunur gösteriliyor
+  - **GÜNCEL DEĞİL:** Bu sayfanın ekle/düzenle formları hâlâ eski `userType`
+    ("Kullanıcı Tipi", `/api/v1/groups`'tan beslenen dropdown) alanına göre yazılmış.
+    Backend artık bu alanı tanımıyor (`admin: boolean` + `permissions: string[]`'e
+    geçti, bkz. kök README `Authorization rules`) — bu sayfa güncellenene kadar
+    yeni kullanıcıya admin/project-management/test-management atamak için
+    gerçek ürünün (rs-screen-builder) Kullanıcılar ekranını veya doğrudan API'yi kullanın.

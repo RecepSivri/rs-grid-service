@@ -2,9 +2,10 @@ package com.rs.gridservice.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import lombok.Getter;
 import lombok.Setter;
+
+import java.util.Set;
 
 /**
  * Yeni bir Keycloak kullanicisi olustururken kullanilan request body.
@@ -37,7 +38,11 @@ public class UserCreateRequest {
     /** true ise kullanici ilk girişte sifresini degistirmek zorunda kalir. */
     private Boolean temporaryPassword = true;
 
-    /** Kullanicinin tipi: admin / web / desktop. Ayni isimli realm rolu olarak atanir. */
-    @NotNull(message = "userType bos olamaz (admin, web veya desktop olmali)")
-    private UserType userType;
+    /** Admin mi? Varsayilan false -- "admin" realm rolu olarak atanir. Belirtilmezse
+     * (ya da false ise) kullanici normal bir kullanici olarak olusturulur. */
+    private Boolean admin = false;
+
+    /** Opsiyonel ek yetkiler (admin'den bagimsiz): project-management / test-management.
+     * Belirtilmezse kullanici hic birine sahip olmadan olusturulur. */
+    private Set<Permission> permissions = Set.of();
 }

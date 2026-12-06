@@ -6,6 +6,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.util.Set;
+
 /**
  * Keycloak UserRepresentation'in disariya acilan sadelestirilmis hali.
  */
@@ -24,6 +26,9 @@ public class UserResponse {
     private Boolean enabled;
     private Boolean emailVerified;
     private Long createdTimestamp;
-    /** admin / web / desktop realm rolunden turetilir; kullanicinin bu roller disinda bir rolu yoksa null. */
-    private UserType userType;
+    /** "admin" realm rolune sahip mi -- kullanicinin TEK yetki-tipi alani, Permission'dan BAGIMSIZ. */
+    private Boolean admin;
+    /** project-management/test-management realm rollerinden hangilerine sahip oldugu -- admin'den
+     * bagimsiz, sifir/bir/iki olabilir. */
+    private Set<Permission> permissions;
 }
