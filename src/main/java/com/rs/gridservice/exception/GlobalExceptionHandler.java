@@ -42,6 +42,15 @@ public class GlobalExceptionHandler {
                 .body(new ApiError(HttpStatus.UNAUTHORIZED.value(), "Unauthorized", ex.getMessage()));
     }
 
+    /** Taslak surum uyusmazligi / iyimser kilit cakismasi: 409 (DataIntegrityViolation KASITLI olarak burada DEGIL: gercek hatalari gizlemesin). */
+    @ExceptionHandler({DraftConflictException.class, org.springframework.orm.ObjectOptimisticLockingFailureException.class})
+    public ResponseEntity<ApiError> handleDraftConflict(Exception ex) {
+        log.warn("Es zamanli degisiklik cakismasi: {}", ex.getMessage());
+        String msg = ex instanceof DraftConflictException ? ex.getMessage() : "Kayit eszamanli degistirildi; yeniden deneyin";
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ApiError(HttpStatus.CONFLICT.value(), "Conflict", msg));
+    }
+
     @ExceptionHandler(InvalidPatternException.class)
     public ResponseEntity<ApiError> handleInvalidPattern(InvalidPatternException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)

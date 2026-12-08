@@ -65,6 +65,8 @@ class KeycloakUserServiceImplTest {
     private RoleMappingResource roleMappingResource;
     @Mock
     private RoleScopeResource roleScopeResource;
+    @Mock
+    private com.rs.gridservice.service.ProjectCascadeService projectCascadeService;
 
     private KeycloakUserServiceImpl service;
 
@@ -72,7 +74,7 @@ class KeycloakUserServiceImplTest {
     void setUp() {
         KeycloakProperties properties = new KeycloakProperties();
         properties.setRealm(REALM);
-        service = new KeycloakUserServiceImpl(keycloakAdminClient, properties);
+        service = new KeycloakUserServiceImpl(keycloakAdminClient, properties, projectCascadeService);
 
         lenient().when(keycloakAdminClient.realm(REALM)).thenReturn(realmResource);
         lenient().when(realmResource.users()).thenReturn(usersResource);
@@ -789,7 +791,17 @@ class KeycloakUserServiceImplTest {
     void deleteUserRemovesUser() {
         service.deleteUser("user-1");
 
-        verify(userResource).remove();
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(projectCascadeService, userResource);
+        order.verify(projectCascadeService).purgeUser("user-1");
+        order.verify(userResource).remove();
+    }
+
+    @Test
+    void deleteUserDoesNotPurgeLocalDataWhenKeycloakUserDoesNotExist() {
+        org.mockito.Mockito.doThrow(new NotFoundException()).when(userResource).toRepresentation();
+
+        assertThatThrownBy(() -> service.deleteUser("missing")).isInstanceOf(ResourceNotFoundException.class);
+        org.mockito.Mockito.verifyNoInteractions(projectCascadeService);
     }
 
     @Test

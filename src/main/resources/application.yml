@@ -39,6 +39,9 @@ management:
 
 # rs-grid-service'e ozel ayarlar: Keycloak Admin REST API'sine baglanmak icin kullanilir.
 rs-grid:
+  # Hassas sutunlari (proje token'lari, istek taslaklari) sifreleyen AES-256 anahtari: base64, 32 bayt.
+  # Uretmek icin: openssl rand -base64 32. Guvenlik aciksa (varsayilan) bu deger olmadan uygulama baslamaz.
+  data-key: ${RS_GRID_DATA_KEY:}
   security:
     # false yapilirsa /api/** endpoint'leri JWT dogrulamasi olmadan acilir (sadece local gelistirme icin!).
     enabled: ${RS_GRID_SECURITY_ENABLED:true}

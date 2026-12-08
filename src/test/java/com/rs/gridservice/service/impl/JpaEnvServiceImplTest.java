@@ -265,6 +265,18 @@ class JpaEnvServiceImplTest {
     }
 
     @Test
+    void validateVariablesDropsUnknownPropertiesAndRejectsOversizedOrNulInput() {
+        String raw = "[{\"key\":\"a\",\"value\":\"1\",\"junk\":\"zzz\"}]";
+        assertThat(JpaEnvServiceImpl.validateVariables(raw)).isEqualTo("[{\"key\":\"a\",\"value\":\"1\"}]");
+
+        String huge = "[{\"key\":\"a\",\"value\":\"" + "x".repeat(JpaEnvServiceImpl.MAX_VARIABLES_RAW_LENGTH) + "\"}]";
+        assertThatThrownBy(() -> JpaEnvServiceImpl.validateVariables(huge)).hasMessageContaining("cok uzun");
+
+        assertThatThrownBy(() -> JpaEnvServiceImpl.validateVariables("[{\"key\":\"a\",\"value\":\"x\\u0000y\"}]")).hasMessageContaining("gecersiz karakter");
+        assertThatThrownBy(() -> JpaEnvServiceImpl.validateVariables("[{\"key\":\"__proto__\",\"value\":\"1\"}]")).hasMessageContaining("Gecersiz degisken adi");
+    }
+
+    @Test
     void validateVariablesRejectsTooManyAndTooLongValues() {
         StringBuilder many = new StringBuilder("[");
         for (int i = 0; i <= JpaEnvServiceImpl.MAX_VARIABLES; i++) {

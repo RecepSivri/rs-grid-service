@@ -38,13 +38,15 @@ class JpaProjectServiceImplTest {
     @Mock
     private EntityManager entityManager;
     @Mock
+    private com.rs.gridservice.service.ProjectCascadeService projectCascadeService;
+    @Mock
     private TypedQuery<ProjectEntity> typedQuery;
 
     private JpaProjectServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new JpaProjectServiceImpl(projectRepository, entityManager);
+        service = new JpaProjectServiceImpl(projectRepository, entityManager, projectCascadeService);
         lenient().when(entityManager.createQuery(anyString(), eq(ProjectEntity.class))).thenReturn(typedQuery);
         lenient().when(typedQuery.setParameter(anyString(), any())).thenReturn(typedQuery);
         lenient().when(typedQuery.setFirstResult(anyInt())).thenReturn(typedQuery);
@@ -211,7 +213,7 @@ class JpaProjectServiceImplTest {
 
         service.deleteProject("project-1", "user-1");
 
-        verify(projectRepository).delete(existing);
+        verify(projectCascadeService).purgeProject("project-1");
     }
 
     @Test
@@ -220,7 +222,7 @@ class JpaProjectServiceImplTest {
 
         assertThatThrownBy(() -> service.deleteProject("missing", "user-1"))
                 .isInstanceOf(ResourceNotFoundException.class);
-        verify(projectRepository, never()).delete(any());
+        verify(projectCascadeService, never()).purgeProject(any());
     }
 
     @Test
@@ -229,6 +231,6 @@ class JpaProjectServiceImplTest {
 
         assertThatThrownBy(() -> service.deleteProject("project-1", "someone-else"))
                 .isInstanceOf(ResourceNotFoundException.class);
-        verify(projectRepository, never()).delete(any());
+        verify(projectCascadeService, never()).purgeProject(any());
     }
 }

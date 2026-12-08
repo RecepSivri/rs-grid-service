@@ -102,10 +102,13 @@ class JpaProjectAuthServiceImplTest {
         ProjectAuthResponse response = service.saveAuth("project-1", "user-1", request);
 
         assertThat(captor.getValue().getProjectId()).isEqualTo("project-1");
-        assertThat(response.getAccessToken()).isEqualTo("tok");
-        assertThat(response.getRefreshToken()).isEqualTo("rtok");
+        // Token'lar asla yazilmaz.
+        assertThat(captor.getValue().getAccessToken()).isEmpty();
+        assertThat(captor.getValue().getRefreshToken()).isEmpty();
+        assertThat(response.getAccessToken()).isEmpty();
+        assertThat(response.getRefreshToken()).isEmpty();
         assertThat(response.getRefreshUrl()).isEqualTo("https://x/refresh");
-        assertThat(response.getExpiresAt()).isEqualTo(99L);
+        assertThat(response.getExpiresAt()).isNull();
     }
 
     @Test

@@ -10,7 +10,7 @@ public interface PageService {
 
     PageResponse addPage(PageCreateRequest request);
 
-    PageResponse getPage(String pageId);
+    PageResponse getPage(String pageId, String userId);
 
     /** projectId'ye ve userId'ye ait page kayitlarini listeler. */
     List<PageResponse> getAllPages(String projectId, String userId, int first, int max, String search);

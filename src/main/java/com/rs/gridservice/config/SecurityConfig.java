@@ -13,6 +13,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.web.cors.CorsConfiguration;
@@ -78,6 +79,8 @@ public class SecurityConfig {
                             .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                             .requestMatchers("/api/v1/auth/**").permitAll()
                             .requestMatchers("/api/v1/groups/**").hasAnyRole("admin", "user-management")
+                            // Bakim uclari (yetim kayit taramasi): yalniz admin.
+                            .requestMatchers("/api/v1/admin/**").hasRole("admin")
                             // Kullanici olusturma/guncelleme/silme admin/user-management; okuma (GET) herkese acik.
                             .requestMatchers(HttpMethod.POST, "/api/v1/users").hasAnyRole("admin", "user-management")
                             .requestMatchers(HttpMethod.PUT, "/api/v1/users/**").hasAnyRole("admin", "user-management")
@@ -120,7 +123,10 @@ public class SecurityConfig {
                             .anyRequest().authenticated())
                     .oauth2ResourceServer(oauth2 -> oauth2
                             .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))
-                            .accessDeniedHandler(accessDeniedHandler(objectMapper)));
+                            .accessDeniedHandler(accessDeniedHandler(objectMapper)))
+                    // userId (sorgu + JSON govde) JWT sub'iyla eslesmeli; bkz. UserOwnershipFilter. Bean DEGIL, burada
+                    // new'leniyor ki servlet kapsayicisina ikinci kez (zincir disinda) kaydedilmesin.
+                    .addFilterAfter(new UserOwnershipFilter(objectMapper), BearerTokenAuthenticationFilter.class);
         } else {
             http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
         }

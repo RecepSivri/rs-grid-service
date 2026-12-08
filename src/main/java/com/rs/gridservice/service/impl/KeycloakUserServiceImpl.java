@@ -45,6 +45,7 @@ public class KeycloakUserServiceImpl implements UserService {
 
     private final Keycloak keycloakAdminClient;
     private final KeycloakProperties keycloakProperties;
+    private final com.rs.gridservice.service.ProjectCascadeService projectCascadeService;
 
     private UsersResource usersResource() {
         return keycloakAdminClient.realm(keycloakProperties.getRealm()).users();
@@ -169,6 +170,20 @@ public class KeycloakUserServiceImpl implements UserService {
 
     @Override
     public void deleteUser(String userId) {
+        // Once kullanicinin VAR oldugu dogrulanir (yanlis id ile baskasinin verisi silinmesin / 404 donerken veri gitmesin),
+        // sonra YEREL veri (projeler ve tum alt kayitlari, env, taslaklar) tek islemde silinir, EN SON Keycloak kullanicisi.
+        // Keycloak silmesi hata verirse kullanici durur ama verisizdir; tekrar denemek guvenli.
+        try {
+            usersResource().get(userId).toRepresentation();
+        } catch (NotFoundException e) {
+            throw new ResourceNotFoundException("Kullanici bulunamadi: id=" + userId);
+        } catch (ClientErrorException e) {
+            throw new KeycloakOperationException(
+                    "Kullanici okunamadi, Keycloak status=" + e.getResponse().getStatus(), e);
+        } catch (ProcessingException e) {
+            throw new KeycloakOperationException("Keycloak'a baglanilamadi", e);
+        }
+        projectCascadeService.purgeUser(userId);
         try {
             usersResource().get(userId).remove();
             log.info("Keycloak kullanicisi silindi: id={}", userId);

@@ -42,10 +42,12 @@ public class JpaProjectAuthServiceImpl implements ProjectAuthService {
 
         ProjectAuthEntity entity = ProjectAuthEntity.builder()
                 .projectId(projectId)
-                .accessToken(request.getAccessToken())
-                .refreshToken(request.getRefreshToken())
+                // Token'lar KASITLI olarak saklanmaz (istemci de gondermez): kullanici gerektiginde yeniden olusturur.
+                // Eski/yanlis bir istemci gonderse bile veritabanina yazilmaz; yalniz yenileme adresi tutulur.
+                .accessToken("")
+                .refreshToken("")
                 .refreshUrl(request.getRefreshUrl())
-                .expiresAt(request.getExpiresAt())
+                .expiresAt(null)
                 .build();
         ProjectAuthEntity saved = projectAuthRepository.save(entity);
         log.info("Proje yetkilendirmesi kaydedildi: projectId={}", projectId);

@@ -23,7 +23,7 @@ Kök `/api/v1/`: `auth` (login/refresh/logout), `users`, `groups`, `projects`, `
 - Bilinen sınır: DNS rebinding'e karşı JVM DNS önbelleğine güvenilir; üretimde konteyner çıkış ağı özel bloklara kapatılmalı.
 
 ## Ortam değişkenleri
-`KEYCLOAK_SERVER_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET`, `KEYCLOAK_ISSUER_URI`, `RS_GRID_SECURITY_ENABLED` (yalnızca local dev'de false). Veritabanı bağlantısı `application.yml`'de; secret'lar koda yazılmaz.
+`KEYCLOAK_SERVER_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET`, `KEYCLOAK_ISSUER_URI`, `RS_GRID_SECURITY_ENABLED` (yalnızca local dev'de false). **`RS_GRID_DATA_KEY`** (zorunlu, güvenlik açıkken yoksa uygulama başlamaz): token'ları ve istek taslaklarını sütun düzeyinde şifreleyen AES-256-GCM anahtarı, 32 baytlık base64; üretmek için `openssl rand -base64 32`. Anahtarı kaybederseniz şifreli veriler okunamaz; değiştirmeden önce yedekleyin. Veritabanı bağlantısı `application.yml`'de; secret'lar koda yazılmaz.
 
 ## Docker ve yerel ortam
 - `Dockerfile`: çok aşamalı (maven:3.9-eclipse-temurin-21 → eclipse-temurin:21-jre), port 8081.

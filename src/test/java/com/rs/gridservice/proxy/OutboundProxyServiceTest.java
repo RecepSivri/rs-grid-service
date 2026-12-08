@@ -158,6 +158,24 @@ class OutboundProxyServiceTest {
     }
 
     @Test
+    void executeBytesSendsRawBodyAndTreatsNullAsEmpty() {
+        ProxyResult withBytes = service().executeBytes("POST", base + "/echo", Map.of(), "çağrı".getBytes(StandardCharsets.UTF_8));
+        assertEquals(201, withBytes.status());
+        assertTrue(withBytes.body().contains("body=çağrı"));
+
+        ProxyResult withNull = service().executeBytes("POST", base + "/echo", Map.of(), null);
+        assertEquals(201, withNull.status());
+        assertTrue(withNull.body().contains("body=\nx-test="));
+    }
+
+    @Test
+    void executeBytesRejectsOversizedBodyAndUnsupportedMethod() {
+        OutboundProxyService small = service(true, 4, 1000, 5000);
+        assertEquals(413, assertThrows(ProxyException.class, () -> small.executeBytes("POST", base + "/echo", null, new byte[5])).getStatus());
+        assertEquals(400, assertThrows(ProxyException.class, () -> service().executeBytes("TRACE", base + "/echo", null, new byte[0])).getStatus());
+    }
+
+    @Test
     void dropsTransportHeadersTheClientMustNotControl() {
         Map<String, String> headers = new HashMap<>();
         headers.put("Host", "evil.example");

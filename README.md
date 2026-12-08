@@ -79,6 +79,7 @@ Everything is configurable through environment variables (`src/main/resources/ap
 | `DB_URL` | JDBC URL | `jdbc:postgresql://localhost:5432/keycloak` |
 | `DB_USERNAME` | DB user | `keycloak` |
 | `DB_PASSWORD` | DB password | `keycloak` |
+| `RS_GRID_DATA_KEY` | Base64 32-byte AES-256-GCM key encrypting stored tokens and request drafts (`openssl rand -base64 32`); **required** when security is enabled | _(none)_ |
 | `RS_GRID_SECURITY_ENABLED` | `false` disables JWT checks on all endpoints (**local development only**) | `true` |
 
 Other defaults: server port `8081`, Keycloak connect/read timeout 5 s, connection pool size 10.

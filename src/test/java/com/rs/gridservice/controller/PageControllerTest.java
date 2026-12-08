@@ -47,9 +47,9 @@ class PageControllerTest {
     @Test
     void getPageReturnsPageFromService() {
         PageResponse page = PageResponse.builder().id("page-1").build();
-        when(pageService.getPage("page-1")).thenReturn(page);
+        when(pageService.getPage("page-1", "user-1")).thenReturn(page);
 
-        ResponseEntity<PageResponse> response = pageController.getPage("page-1");
+        ResponseEntity<PageResponse> response = pageController.getPage("page-1", "user-1");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isSameAs(page);

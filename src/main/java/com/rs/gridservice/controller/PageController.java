@@ -32,8 +32,8 @@ public class PageController {
 
     /** Tek bir page kaydini getir (get). */
     @GetMapping("/{pageId}")
-    public ResponseEntity<PageResponse> getPage(@PathVariable String pageId) {
-        return ResponseEntity.ok(pageService.getPage(pageId));
+    public ResponseEntity<PageResponse> getPage(@PathVariable String pageId, @RequestParam String userId) {
+        return ResponseEntity.ok(pageService.getPage(pageId, userId));
     }
 
     /** projectId'ye ve userId'ye ait page kayitlarini listele, opsiyonel sayfalama ve isme gore arama (getAll). */

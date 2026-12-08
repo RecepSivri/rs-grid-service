@@ -29,4 +29,12 @@ public interface ProjectRepository extends JpaRepository<ProjectEntity, String> 
     @Modifying
     @Query("UPDATE ProjectEntity p SET p.type = :newName WHERE p.type = :oldName")
     int renameTypeReferences(@Param("oldName") String oldName, @Param("newName") String newName);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM ProjectEntity p WHERE p.id = :projectId")
+    int deleteByIdBulk(@Param("projectId") String projectId);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM ProjectEntity p WHERE p.userId = :userId")
+    int deleteAllByUserId(@Param("userId") String userId);
 }

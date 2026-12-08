@@ -17,6 +17,7 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
@@ -36,6 +37,7 @@ class ProxyControllerTest {
         server.createContext("/ok", exchange -> reply(exchange, 200, "{\"ad\":\"Ali\"}"));
         server.createContext("/teapot", exchange -> reply(exchange, 418, "demlik"));
         server.createContext("/odd", exchange -> reply(exchange, 299, "tuhaf"));
+        server.createContext("/len", exchange -> reply(exchange, 200, "bytes=" + exchange.getRequestBody().readAllBytes().length));
         server.start();
         base = "http://127.0.0.1:" + server.getAddress().getPort();
         OutboundProxyService service = new OutboundProxyService(ProxySettings.of(true, List.of(), 2000, 5000, 1000, 1000));
@@ -92,5 +94,43 @@ class ProxyControllerTest {
                 () -> controller.forward(new ProxyRequest("GET", "http://169.254.169.254/latest/meta-data/", null, null)));
 
         assertEquals(403, ex.getStatus());
+    }
+
+    @Test
+    void forwardSendsBase64BodyAsRawBytes() {
+        byte[] raw = new byte[]{0, 1, 2, (byte) 0xFF, (byte) 0xC3, (byte) 0x28};
+        String encoded = Base64.getEncoder().encodeToString(raw);
+
+        ProxyResponse body = controller.forward(new ProxyRequest("POST", base + "/len", Map.of(), null, encoded)).getBody();
+
+        assertEquals(200, body.status());
+        assertEquals("bytes=6", body.body());
+    }
+
+    @Test
+    void forwardRejectsBodyTogetherWithBase64() {
+        ProxyException ex = assertThrows(ProxyException.class,
+                () -> controller.forward(new ProxyRequest("POST", base + "/len", Map.of(), "metin", "AAAA")));
+
+        assertEquals(400, ex.getStatus());
+    }
+
+    @Test
+    void forwardRejectsInvalidBase64() {
+        ProxyException ex = assertThrows(ProxyException.class,
+                () -> controller.forward(new ProxyRequest("POST", base + "/len", Map.of(), null, "bu base64 degil!")));
+
+        assertEquals(400, ex.getStatus());
+    }
+
+    @Test
+    void forwardEnforcesRequestSizeLimitOnDecodedBytes() {
+        // Test servisinin siniri 1000 bayt: 1001 bayt Base64 olarak gelse bile cozulmus boyut uzerinden 413.
+        String encoded = Base64.getEncoder().encodeToString(new byte[1001]);
+
+        ProxyException ex = assertThrows(ProxyException.class,
+                () -> controller.forward(new ProxyRequest("POST", base + "/len", Map.of(), null, encoded)));
+
+        assertEquals(413, ex.getStatus());
     }
 }

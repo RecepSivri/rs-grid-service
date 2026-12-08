@@ -7,6 +7,8 @@ import com.rs.gridservice.entity.PageEntity;
 import com.rs.gridservice.exception.ResourceNotFoundException;
 import com.rs.gridservice.repository.PageFieldRepository;
 import com.rs.gridservice.repository.PageRepository;
+import com.rs.gridservice.repository.RegressionSuiteItemRepository;
+import com.rs.gridservice.repository.RequestDraftRepository;
 import com.rs.gridservice.service.PageService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
@@ -29,6 +31,8 @@ public class JpaPageServiceImpl implements PageService {
 
     private final PageRepository pageRepository;
     private final PageFieldRepository pageFieldRepository;
+    private final RegressionSuiteItemRepository regressionSuiteItemRepository;
+    private final RequestDraftRepository requestDraftRepository;
     private final EntityManager entityManager;
 
     @Override
@@ -53,10 +57,8 @@ public class JpaPageServiceImpl implements PageService {
     }
 
     @Override
-    public PageResponse getPage(String pageId) {
-        return pageRepository.findById(pageId)
-                .map(this::toResponse)
-                .orElseThrow(() -> new ResourceNotFoundException("Page bulunamadi: id=" + pageId));
+    public PageResponse getPage(String pageId, String userId) {
+        return toResponse(findOwnedPage(pageId, userId));
     }
 
     @Override
@@ -124,6 +126,8 @@ public class JpaPageServiceImpl implements PageService {
     public void deletePage(String pageId, String userId) {
         PageEntity entity = findOwnedPage(pageId, userId);
         pageFieldRepository.deleteByPageId(pageId);
+        regressionSuiteItemRepository.deleteAllByPageId(pageId);
+        requestDraftRepository.deleteAllByPageId(pageId);
         pageRepository.delete(entity);
         log.info("Page silindi: id={}", pageId);
     }

@@ -39,6 +39,10 @@ class JpaPageServiceImplTest {
     @Mock
     private PageFieldRepository pageFieldRepository;
     @Mock
+    private com.rs.gridservice.repository.RegressionSuiteItemRepository regressionSuiteItemRepository;
+    @Mock
+    private com.rs.gridservice.repository.RequestDraftRepository requestDraftRepository;
+    @Mock
     private EntityManager entityManager;
     @Mock
     private TypedQuery<PageEntity> typedQuery;
@@ -47,7 +51,7 @@ class JpaPageServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new JpaPageServiceImpl(pageRepository, pageFieldRepository, entityManager);
+        service = new JpaPageServiceImpl(pageRepository, pageFieldRepository, regressionSuiteItemRepository, requestDraftRepository, entityManager);
         lenient().when(entityManager.createQuery(anyString(), eq(PageEntity.class))).thenReturn(typedQuery);
         lenient().when(typedQuery.setParameter(anyString(), any())).thenReturn(typedQuery);
         lenient().when(typedQuery.setFirstResult(anyInt())).thenReturn(typedQuery);
@@ -96,7 +100,7 @@ class JpaPageServiceImplTest {
     void getPageReturnsMappedResponseWhenFound() {
         when(pageRepository.findById("page-1")).thenReturn(Optional.of(sampleEntity()));
 
-        PageResponse response = service.getPage("page-1");
+        PageResponse response = service.getPage("page-1", "user-1");
 
         assertThat(response.getProjectId()).isEqualTo("project-1");
         assertThat(response.getUserId()).isEqualTo("user-1");
@@ -107,7 +111,15 @@ class JpaPageServiceImplTest {
     void getPageThrowsNotFoundWhenMissing() {
         when(pageRepository.findById("missing")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.getPage("missing"))
+        assertThatThrownBy(() -> service.getPage("missing", "user-1"))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void getPageThrowsNotFoundForAnotherUsersPage() {
+        when(pageRepository.findById("page-1")).thenReturn(Optional.of(sampleEntity()));
+
+        assertThatThrownBy(() -> service.getPage("page-1", "intruder"))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
@@ -220,6 +232,8 @@ class JpaPageServiceImplTest {
 
         service.deletePage("page-1", "user-1");
 
+        verify(regressionSuiteItemRepository).deleteAllByPageId("page-1");
+        verify(requestDraftRepository).deleteAllByPageId("page-1");
         verify(pageRepository).delete(existing);
     }
 

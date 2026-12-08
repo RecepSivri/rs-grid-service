@@ -59,11 +59,21 @@ public class OutboundProxyService {
     }
 
     public ProxyResult execute(String method, String url, Map<String, String> headers, String body) {
+        return executeBytes(method, url, headers, body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * {@link #execute} ile ayni, ama govde HAM bayt: multipart/form-data (dosya yukleme) gibi metin olmayan
+     * govdeler icin. Boyut siniri ({@code maxRequestBytes}) burada, cozulmus bayt uzerinden uygulanir.
+     */
+    public ProxyResult executeBytes(String method, String url, Map<String, String> headers, byte[] bodyBytes) {
         String httpMethod = method == null ? "" : method.trim().toUpperCase(Locale.ROOT);
         if (!METHODS.contains(httpMethod)) {
             throw new ProxyException(400, "Desteklenmeyen HTTP metodu");
         }
-        byte[] bodyBytes = body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8);
+        if (bodyBytes == null) {
+            bodyBytes = new byte[0];
+        }
         if (bodyBytes.length > settings.maxRequestBytes()) {
             throw new ProxyException(413, "Istek govdesi cok buyuk (en fazla " + settings.maxRequestBytes() + " bayt)");
         }

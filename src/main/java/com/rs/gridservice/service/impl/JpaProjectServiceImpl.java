@@ -6,12 +6,14 @@ import com.rs.gridservice.dto.ProjectUpdateRequest;
 import com.rs.gridservice.entity.ProjectEntity;
 import com.rs.gridservice.exception.ResourceNotFoundException;
 import com.rs.gridservice.repository.ProjectRepository;
+import com.rs.gridservice.service.ProjectCascadeService;
 import com.rs.gridservice.service.ProjectService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.UUID;
@@ -27,6 +29,7 @@ public class JpaProjectServiceImpl implements ProjectService {
 
     private final ProjectRepository projectRepository;
     private final EntityManager entityManager;
+    private final ProjectCascadeService projectCascadeService;
 
     @Override
     public ProjectResponse addProject(ProjectCreateRequest request) {
@@ -92,9 +95,11 @@ public class JpaProjectServiceImpl implements ProjectService {
     }
 
     @Override
+    @Transactional
     public void deleteProject(String projectId, String userId) {
-        ProjectEntity entity = findOwnedProject(projectId, userId);
-        projectRepository.delete(entity);
+        findOwnedProject(projectId, userId);
+        // Proje + sayfalar, alanlar, koleksiyon, token'lar, taslaklar, regresyon/test kosulari: tek islemde.
+        projectCascadeService.purgeProject(projectId);
         log.info("Proje silindi: id={}", projectId);
     }
 

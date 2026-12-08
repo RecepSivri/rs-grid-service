@@ -5,6 +5,8 @@ import com.rs.gridservice.dto.EnvResponse;
 import com.rs.gridservice.dto.EnvUpdateRequest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.rs.gridservice.entity.EnvEntity;
 import com.rs.gridservice.exception.InvalidCollectionException;
 import com.rs.gridservice.exception.ResourceNotFoundException;
@@ -32,9 +34,12 @@ import java.util.regex.Pattern;
 public class JpaEnvServiceImpl implements EnvService {
 
     /** Degisken adi: yalnizca "{{ad}}" yer tutucusunun taniyabilecegi karakterler (bkz. frontend shared/interpolate.ts). */
-    private static final Pattern VARIABLE_KEY = Pattern.compile("^[A-Za-z0-9_.\\-]{1,100}$");
+    private static final Pattern VARIABLE_KEY = Pattern.compile("^(?!__proto__$)[A-Za-z0-9_.\\-]{1,100}$");
     static final int MAX_VARIABLES = 200;
     static final int MAX_VARIABLE_VALUE_LENGTH = 10_000;
+    /** Ham metin ust siniri (parse edilmeden ONCE): JSON kacisi karakter basina en cok 6 karakter tutar
+     * (uXXXX bicimi) -> 200 x 10.000 x 6 + anahtar/bicim payi. */
+    static final int MAX_VARIABLES_RAW_LENGTH = 12_500_000;
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final EnvRepository envRepository;
@@ -127,6 +132,9 @@ public class JpaEnvServiceImpl implements EnvService {
         if (raw == null || raw.isBlank()) {
             return null;
         }
+        if (raw.length() > MAX_VARIABLES_RAW_LENGTH) {
+            throw new InvalidCollectionException("variables cok uzun");
+        }
         JsonNode root;
         try {
             root = JSON.readTree(raw);
@@ -140,6 +148,9 @@ public class JpaEnvServiceImpl implements EnvService {
             throw new InvalidCollectionException("En fazla " + MAX_VARIABLES + " degisken tanimlanabilir");
         }
         Set<String> seen = new HashSet<>();
+        // Yalnizca bilinen alanlar yeniden uretilir: fazladan (bilinmeyen) ozellikler depoya SIZMAZ, boylece
+        // "200 x 10.000" siniri toplam boyut icin gercekten gecerli olur.
+        ArrayNode normalized = JSON.createArrayNode();
         for (JsonNode item : root) {
             if (!item.isObject() || !item.path("key").isTextual() || !item.path("value").isTextual()) {
                 throw new InvalidCollectionException("Her degisken {\"key\":\"...\",\"value\":\"...\"} bicimli olmali");
@@ -151,14 +162,25 @@ public class JpaEnvServiceImpl implements EnvService {
             if (!seen.add(key)) {
                 throw new InvalidCollectionException("Degisken adi tekrar ediyor: '" + key + "'");
             }
-            if (item.get("value").asText().length() > MAX_VARIABLE_VALUE_LENGTH) {
+            String value = item.get("value").asText();
+            if (value.length() > MAX_VARIABLE_VALUE_LENGTH) {
                 throw new InvalidCollectionException("'" + key + "' degiskeninin degeri cok uzun");
+            }
+            // PostgreSQL TEXT NUL (\u0000) kabul etmez -- 500 yerine acik bir 400 donelim.
+            if (value.indexOf('\u0000') >= 0) {
+                throw new InvalidCollectionException("'" + key + "' degiskeninin degeri gecersiz karakter iceriyor");
             }
             if (item.has("secret") && !item.get("secret").isBoolean()) {
                 throw new InvalidCollectionException("'" + key + "' degiskeninde secret true/false olmali");
             }
+            ObjectNode clean = normalized.addObject();
+            clean.put("key", key);
+            clean.put("value", value);
+            if (item.has("secret")) {
+                clean.put("secret", item.get("secret").asBoolean());
+            }
         }
-        return raw;
+        return normalized.toString();
     }
 
     private EnvResponse toResponse(EnvEntity entity) {

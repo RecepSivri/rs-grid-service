@@ -90,7 +90,7 @@ class SecurityConfigEnabledIntegrationTest {
                 .header("alg", "none")
                 .issuedAt(Instant.now())
                 .expiresAt(Instant.now().plusSeconds(60))
-                .claim("sub", "recepsivri")
+                .claim("sub", "user-1")
                 .claim("realm_access", Map.of("roles", roles))
                 .build();
     }
