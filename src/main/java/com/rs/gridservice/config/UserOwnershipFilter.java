@@ -127,7 +127,7 @@ public class UserOwnershipFilter extends OncePerRequestFilter {
     private String bodyUserId(byte[] body) {
         try {
             JsonNode root = objectMapper.readTree(body);
-            if (root != null && root.isObject()) {
+            if (root.isObject()) {
                 JsonNode node = root.get(USER_ID);
                 if (node != null && !node.isNull()) {
                     return node.asText();

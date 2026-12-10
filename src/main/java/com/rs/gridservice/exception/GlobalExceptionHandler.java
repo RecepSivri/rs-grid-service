@@ -57,6 +57,12 @@ public class GlobalExceptionHandler {
                 .body(new ApiError(HttpStatus.BAD_REQUEST.value(), "Bad Request", ex.getMessage()));
     }
 
+    @ExceptionHandler(InvalidPagingConfigException.class)
+    public ResponseEntity<ApiError> handleInvalidPagingConfig(InvalidPagingConfigException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(new ApiError(HttpStatus.BAD_REQUEST.value(), "Bad Request", ex.getMessage()));
+    }
+
     @ExceptionHandler(InvalidCollectionException.class)
     public ResponseEntity<ApiError> handleInvalidCollection(InvalidCollectionException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)

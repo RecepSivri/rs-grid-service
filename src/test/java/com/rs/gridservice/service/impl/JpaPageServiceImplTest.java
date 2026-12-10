@@ -4,6 +4,7 @@ import com.rs.gridservice.dto.PageCreateRequest;
 import com.rs.gridservice.dto.PageResponse;
 import com.rs.gridservice.dto.PageUpdateRequest;
 import com.rs.gridservice.entity.PageEntity;
+import com.rs.gridservice.exception.InvalidPagingConfigException;
 import com.rs.gridservice.exception.ResourceNotFoundException;
 import com.rs.gridservice.repository.PageFieldRepository;
 import com.rs.gridservice.repository.PageRepository;
@@ -253,5 +254,80 @@ class JpaPageServiceImplTest {
         assertThatThrownBy(() -> service.deletePage("page-1", "someone-else"))
                 .isInstanceOf(ResourceNotFoundException.class);
         verify(pageRepository, never()).delete(any());
+    }
+
+    private static final String PAGING_CONFIG = "{\"version\":1,\"kind\":\"offset\",\"request\":{\"size\":{\"name\":\"limit\",\"in\":\"query\"},"
+            + "\"offset\":{\"name\":\"offset\",\"in\":\"query\"}},\"response\":{\"rows\":\"/items\"}}";
+
+    @Test
+    void addPageStoresNormalizedPagingConfigAndReturnsIt() {
+        PageCreateRequest request = new PageCreateRequest();
+        request.setProjectId("project-1");
+        request.setUserId("user-1");
+        request.setName("Kullanicilar");
+        request.setPagingConfig(" " + PAGING_CONFIG + " ");
+        ArgumentCaptor<PageEntity> captor = ArgumentCaptor.forClass(PageEntity.class);
+        when(pageRepository.save(captor.capture())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        PageResponse response = service.addPage(request);
+
+        assertThat(captor.getValue().getPagingConfig()).isEqualTo(PAGING_CONFIG);
+        assertThat(response.getPagingConfig()).isEqualTo(PAGING_CONFIG);
+    }
+
+    @Test
+    void addPageWithoutPagingConfigLeavesItNull() {
+        PageCreateRequest request = new PageCreateRequest();
+        request.setProjectId("project-1");
+        request.setUserId("user-1");
+        request.setName("Kullanicilar");
+        when(pageRepository.save(any(PageEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.addPage(request).getPagingConfig()).isNull();
+    }
+
+    @Test
+    void addPageRejectsInvalidPagingConfigWithoutSaving() {
+        PageCreateRequest request = new PageCreateRequest();
+        request.setProjectId("project-1");
+        request.setUserId("user-1");
+        request.setName("Kullanicilar");
+        request.setPagingConfig("{\"version\":9}");
+
+        assertThatThrownBy(() -> service.addPage(request)).isInstanceOf(InvalidPagingConfigException.class);
+        verify(pageRepository, never()).save(any());
+    }
+
+    @Test
+    void editPageSetsKeepsAndClearsPagingConfig() {
+        PageEntity existing = sampleEntity();
+        when(pageRepository.findById("page-1")).thenReturn(Optional.of(existing));
+        when(pageRepository.save(existing)).thenReturn(existing);
+
+        PageUpdateRequest set = new PageUpdateRequest();
+        set.setPagingConfig(PAGING_CONFIG);
+        assertThat(service.editPage("page-1", "user-1", set).getPagingConfig()).isEqualTo(PAGING_CONFIG);
+
+        // null = degistirme
+        assertThat(service.editPage("page-1", "user-1", new PageUpdateRequest()).getPagingConfig()).isEqualTo(PAGING_CONFIG);
+
+        // "" = sil (otomatik algilamaya don)
+        PageUpdateRequest clear = new PageUpdateRequest();
+        clear.setPagingConfig("");
+        assertThat(service.editPage("page-1", "user-1", clear).getPagingConfig()).isNull();
+    }
+
+    @Test
+    void editPageRejectsInvalidPagingConfigAndKeepsTheOldOne() {
+        PageEntity existing = sampleEntity();
+        existing.setPagingConfig(PAGING_CONFIG);
+        when(pageRepository.findById("page-1")).thenReturn(Optional.of(existing));
+
+        PageUpdateRequest bad = new PageUpdateRequest();
+        bad.setPagingConfig("not json");
+
+        assertThatThrownBy(() -> service.editPage("page-1", "user-1", bad)).isInstanceOf(InvalidPagingConfigException.class);
+        assertThat(existing.getPagingConfig()).isEqualTo(PAGING_CONFIG);
+        verify(pageRepository, never()).save(any());
     }
 }

@@ -57,7 +57,7 @@ public class RequestDraftSanitizer {
         } catch (JsonProcessingException e) {
             throw new InvalidCollectionException("Taslak govdesi gecerli bir JSON degil");
         }
-        if (root == null || !root.isObject()) {
+        if (!root.isObject()) {
             throw new InvalidCollectionException("Taslak govdesi bir JSON nesnesi olmali");
         }
         walk(root, 0);
@@ -104,6 +104,8 @@ public class RequestDraftSanitizer {
                 if (isSensitiveKey(e.getKey())) {
                     if (child.isTextual()) {
                         e.setValue(maskedOrKept(child));
+                    } else if (child.isNumber() || child.isBoolean()) {
+                        e.setValue(maskedOrKept(child));
                     } else if (child.isObject() || child.isArray()) {
                         maskAll(child);
                     }
@@ -147,10 +149,10 @@ public class RequestDraftSanitizer {
     }
 
     private JsonNode maskedOrKept(JsonNode value) {
-        if (value != null && (value.isNumber() || value.isBoolean())) {
+        if (value.isNumber() || value.isBoolean()) {
             return objectMapper.getNodeFactory().textNode(MASK);
         }
-        if (value == null || !value.isTextual()) {
+        if (!value.isTextual()) {
             return value;
         }
         String text = value.asText();

@@ -396,7 +396,7 @@ class SecurityConfigEnabledIntegrationTest {
     }
 
     @Test
-    void envsReadWithoutUserIdReturnsBadRequest() {
+    void envsReadWithoutUserIdUsesTokenSubject() {
         when(jwtDecoder.decode("project-mgmt-token")).thenReturn(jwtWithRealmRoles("project-mgmt-token", List.of("project-management")));
 
         HttpHeaders headers = new HttpHeaders();
@@ -405,8 +405,8 @@ class SecurityConfigEnabledIntegrationTest {
         ResponseEntity<String> response = restTemplate.exchange(url("/api/v1/envs"), HttpMethod.GET,
                 new HttpEntity<>(headers), String.class);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(response.getBody()).contains("userId").contains("zorunlu");
+        // UserOwnershipFilter eksik userId'yi token'in sub'indan ekler (bkz. UserOwnershipFilterTest.injectsUserIdFromSubjectWhenMissing).
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
     @Test

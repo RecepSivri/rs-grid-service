@@ -141,7 +141,7 @@ public class JpaEnvServiceImpl implements EnvService {
         } catch (Exception e) {
             throw new InvalidCollectionException("variables gecerli bir JSON degil");
         }
-        if (root == null || !root.isArray()) {
+        if (!root.isArray()) {
             throw new InvalidCollectionException("variables bir JSON dizisi olmali");
         }
         if (root.size() > MAX_VARIABLES) {

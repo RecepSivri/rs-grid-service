@@ -28,4 +28,7 @@ public class PageUpdateRequest {
     private String updateApi;
 
     private String batchUpdateApi;
+
+    /** Uzak sayfalama sozlesmesi (JSON metin). Bos metin ("") kayitli sozlesmeyi siler; null alani degistirmez/atlar. */
+    private String pagingConfig;
 }

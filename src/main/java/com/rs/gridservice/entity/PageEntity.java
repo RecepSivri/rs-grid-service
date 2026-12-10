@@ -52,4 +52,8 @@ public class PageEntity {
 
     @Column(name = "batch_update_api")
     private String batchUpdateApi;
+
+    /** Uzak sayfalama sozlesmesi (JSON, bkz. service/PagingConfigValidator); null = otomatik algilama. */
+    @Column(name = "paging_config", columnDefinition = "text")
+    private String pagingConfig;
 }

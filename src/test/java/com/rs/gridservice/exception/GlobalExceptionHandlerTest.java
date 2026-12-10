@@ -57,6 +57,16 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void handlesInvalidPagingConfigAsBadRequest() {
+        ResponseEntity<ApiError> response = handler.handleInvalidPagingConfig(new InvalidPagingConfigException("Sayfalama ayari gecersiz: kind"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody().status()).isEqualTo(400);
+        assertThat(response.getBody().error()).isEqualTo("Bad Request");
+        assertThat(response.getBody().message()).isEqualTo("Sayfalama ayari gecersiz: kind");
+    }
+
+    @Test
     void handlesInvalidCollectionAsBadRequest() {
         ResponseEntity<ApiError> response = handler.handleInvalidCollection(new InvalidCollectionException("Bir klasor kendi altina tasinamaz"));
 

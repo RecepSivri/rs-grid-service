@@ -20,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class UserOwnershipFilterTest {
 
-    private final UserOwnershipFilter filter = new UserOwnershipFilter(new ObjectMapper());
+    private final UserOwnershipFilter filter = new UserOwnershipFilter(new ObjectMapper().findAndRegisterModules());
     private MockHttpServletResponse response;
     private MockFilterChain chain;
 

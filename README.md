@@ -274,6 +274,7 @@ Validation errors (`400`) additionally contain the per-field messages.
   real frontend origins before deploying.
 - CSRF is disabled and sessions are stateless because the API is token-based.
 - `RS_GRID_SECURITY_ENABLED=false` removes all authentication; never use it outside local development.
+- `pages.paging_config` (text, nullable; JSON pagination contract, validated by `PagingConfigValidator`, max 4096 bytes) is added automatically by `ddl-auto: update`; there is no Flyway migration file yet. Send `""` in `PageUpdateRequest.pagingConfig` to clear it (`null` leaves it unchanged).
 - `spring.jpa.hibernate.ddl-auto=update` is convenient for development; use a migration tool
   (Flyway/Liquibase) and `validate` in production.
 

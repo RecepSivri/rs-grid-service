@@ -10,6 +10,7 @@ import com.rs.gridservice.repository.PageRepository;
 import com.rs.gridservice.repository.RegressionSuiteItemRepository;
 import com.rs.gridservice.repository.RequestDraftRepository;
 import com.rs.gridservice.service.PageService;
+import com.rs.gridservice.service.PagingConfigValidator;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 import lombok.RequiredArgsConstructor;
@@ -48,6 +49,7 @@ public class JpaPageServiceImpl implements PageService {
                 .addApi(request.getAddApi())
                 .updateApi(request.getUpdateApi())
                 .batchUpdateApi(request.getBatchUpdateApi())
+                .pagingConfig(PagingConfigValidator.normalize(request.getPagingConfig()))
                 .build();
 
         pageRepository.save(entity);
@@ -112,6 +114,10 @@ public class JpaPageServiceImpl implements PageService {
         if (request.getBatchUpdateApi() != null) {
             entity.setBatchUpdateApi(request.getBatchUpdateApi());
         }
+        if (request.getPagingConfig() != null) {
+            // "" -> null: kayitli sozlesme silinir (otomatik algilamaya doner); gecersizse 400.
+            entity.setPagingConfig(PagingConfigValidator.normalize(request.getPagingConfig()));
+        }
 
         PageEntity saved = pageRepository.save(entity);
         log.info("Page guncellendi: id={}", pageId);
@@ -151,6 +157,7 @@ public class JpaPageServiceImpl implements PageService {
                 .addApi(entity.getAddApi())
                 .updateApi(entity.getUpdateApi())
                 .batchUpdateApi(entity.getBatchUpdateApi())
+                .pagingConfig(entity.getPagingConfig())
                 .build();
     }
 }
