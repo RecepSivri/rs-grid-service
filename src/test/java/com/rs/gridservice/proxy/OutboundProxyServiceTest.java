@@ -26,6 +26,7 @@ import java.util.zip.GZIPOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -357,5 +358,18 @@ class OutboundProxyServiceTest {
             assertTrue(Thread.interrupted());
         }
         assertFalse(Thread.currentThread().isInterrupted());
+    }
+
+    @Test
+    void mapsClientFailuresToTheRightProxyError() {
+        ProxyException original = new ProxyException(413, "buyuk");
+        assertSame(original, OutboundProxyService.failureOf(original));
+
+        ProxyException timeout = OutboundProxyService.failureOf(new java.net.http.HttpTimeoutException("request timed out"));
+        assertEquals(504, timeout.getStatus());
+
+        ProxyException other = OutboundProxyService.failureOf(new IOException("connection reset"));
+        assertEquals(502, other.getStatus());
+        assertEquals(502, OutboundProxyService.failureOf(null).getStatus());
     }
 }

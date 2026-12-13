@@ -127,4 +127,26 @@ class PagingConfigValidatorTest {
         assertThat(PagingConfigValidator.validPointer("/a/constructor")).isFalse();
         assertThat(PagingConfigValidator.validPointer("/prototype")).isFalse();
     }
+
+    @Test
+    void explicitNullSectionsAndOptionalFieldsBehaveLikeMissingOnes() {
+        // null bolum = bos bolum: opsiyonel olanlar (stop, offset, total, totalPages, hasMore) sorunsuz gecer
+        assertThat(PagingConfigValidator.normalize(SPRING.replace("\"stop\":{\"shortPage\":false,\"maxPages\":200}", "\"stop\":null"))).isNotNull();
+        assertThat(PagingConfigValidator.normalize(SPRING.replace("\"sendOnFirst\":false", "\"sendOnFirst\":false,\"offset\":null"))).isNotNull();
+        assertThat(PagingConfigValidator.normalize(SPRING.replace("\"total\":{\"from\":\"body\",\"path\":\"/totalElements\"}", "\"total\":null"))).isNotNull();
+        assertThat(PagingConfigValidator.normalize(SPRING.replace("\"totalPages\":\"/totalPages\"", "\"totalPages\":null,\"hasMore\":null"))).isNotNull();
+        // ama zorunlu olanlar null ile atlatilamaz
+        assertInvalid(SPRING.replace("\"request\":{", "\"request\":null,\"x\":{"), "request.size");
+        assertInvalid("{\"version\":1,\"kind\":\"cursor\",\"request\":{\"size\":{\"name\":\"n\",\"in\":\"query\"},\"cursor\":{\"name\":\"c\",\"in\":\"query\"}},"
+                + "\"response\":{\"rows\":\"/x\",\"nextCursor\":null}}", "response.nextCursor");
+    }
+
+    @Test
+    void rejectsNonIntegerRangesAndNonTextualPointers() {
+        assertInvalid(SPRING.replace("\"default\":20", "\"default\":\"20\""), "request.size.default");
+        assertInvalid(SPRING.replace("\"default\":20", "\"default\":2.5"), "request.size.default");
+        assertInvalid(SPRING.replace("\"maxPages\":200", "\"maxPages\":\"x\""), "stop.maxPages");
+        assertInvalid(SPRING.replace("\"totalPages\":\"/totalPages\"", "\"totalPages\":5"), "response.totalPages");
+        assertInvalid(SPRING.replace("\"totalPages\":\"/totalPages\"", "\"totalPages\":\"yok\""), "response.totalPages");
+    }
 }

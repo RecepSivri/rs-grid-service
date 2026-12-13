@@ -48,7 +48,7 @@ public final class PagingConfigValidator {
         } catch (JsonProcessingException e) {
             throw bad("pagingConfig", "gecerli bir JSON degil");
         }
-        if (root == null || !root.isObject()) {
+        if (!root.isObject()) {
             throw bad("pagingConfig", "bir JSON nesnesi olmali");
         }
 

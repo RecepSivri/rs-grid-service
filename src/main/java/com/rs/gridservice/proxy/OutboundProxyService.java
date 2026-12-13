@@ -131,18 +131,25 @@ public class OutboundProxyService {
             future.cancel(true);
             throw timeout();
         } catch (ExecutionException e) {
-            if (e.getCause() instanceof ProxyException proxyException) {
-                throw proxyException;
-            }
-            if (e.getCause() instanceof HttpTimeoutException) {
-                throw timeout();
-            }
-            throw new ProxyException(502, "Hedef sunucuya baglanilamadi");
+            throw failureOf(e.getCause());
         } catch (InterruptedException e) {
             future.cancel(true);
             Thread.currentThread().interrupt();
             throw new ProxyException(502, "Istek kesildi");
         }
+    }
+
+    /** Istemcinin asenkron hatasini kullaniciya donen hataya cevirir. Baslik zaman asimi (HttpRequest.timeout) ile
+     * toplam sure siniri (future.get) ayni degerde ve yarisir; hangisi once tetiklenirse tetiklensin sonuc 504 olmali,
+     * bu yuzden eslesme ayri ve dogrudan test edilebilir tutuldu. */
+    static ProxyException failureOf(Throwable cause) {
+        if (cause instanceof ProxyException proxyException) {
+            return proxyException;
+        }
+        if (cause instanceof HttpTimeoutException) {
+            return timeout();
+        }
+        return new ProxyException(502, "Hedef sunucuya baglanilamadi");
     }
 
     private byte[] decode(byte[] raw, String contentEncoding) {
